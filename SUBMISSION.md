@@ -40,12 +40,15 @@ Mint-first input with base58 validation; Solana DEX pool liquidity and
 Solana holder concentration from CoinGecko onchain endpoints
 (networks/solana). Read-only: no transactions are signed or sent.
 
-## Links to fill in before submitting
+## Links
 
-- Public GitHub repo: TODO (create repo, push this folder)
-- Demo: web UI in web/ (deploy or link repo per listing rules)
-- Demo video (max 3 min): TODO record - script below
-- Screenshots: TODO capture 2-4 into docs/
+- Public GitHub repo: https://github.com/maruthalabs/coingecko-dd-agent
+- Demo: web UI in web/ (runs locally from the README; repo link is the
+  demo link), shown live in the demo video
+- Demo video (98 seconds): https://x.com/youethereum/status/2131390511889994032
+  (also docs/demo-video.mp4 in the repo)
+- Screenshots: docs/01-landing.png to docs/04-sources-provenance.png
+  embedded in the README; docs/05-terminal-run.png linked as additional
 
 ## 3-minute demo script
 
@@ -70,8 +73,14 @@ installs. "Homework before the trade, in ten seconds."
       local generation runs through the connector helper while the
       shipped agent reads COINGECKO_API_KEY from the environment)
 - [x] Full test suite green (10/10) after wiring
-- [ ] Create public GitHub repo; push; confirm no key in history
-- [x] Capture screenshots into docs/; link from README (5 PNGs, 11 Dec 2026)
-- [x] Record demo video (docs/demo-video.mp4, 98s, 1280x720, captioned; upload at submission)
-- [ ] Build-in-public post on X tagging @coingecko_api and @superteam
+- [x] Create public GitHub repo; push; secret scan clean (fresh repo,
+      3 commits, all content from the scanned folder; direct commit-diff
+      inspection was unavailable at audit time)
+- [x] Capture screenshots into docs/; 4 embedded in README per listing
+      range, terminal shot linked as additional (11 Dec 2026)
+- [x] Record demo video (docs/demo-video.mp4, 98s, 1280x720, captioned;
+      attached to the X post)
+- [x] Build-in-public post on X: https://x.com/youethereum/status/2131390511889994032
+      (posted without @coingecko_api/@superteam tags; a tagging reply
+      is the recommended fix before submitting)
 - [ ] Submit on the Earn listing before 15 Dec 23:59 UTC

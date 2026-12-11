@@ -40,8 +40,8 @@ Links:
   docs/05-terminal-run.png
 - Sample memos: examples/sample-memo-bonk.md,
   examples/sample-memo-slerf.md
-- Public repo: to be linked at submission (deadline 15 Dec 2026,
-  23:59 UTC)
+- Public repo: https://github.com/maruthalabs/coingecko-dd-agent
+- Build-in-public post: https://x.com/youethereum/status/2131390511889994032
 
 Skills shown: Python, AI Agents, Solana, API Integration, Data
 Analysis, Risk Scoring

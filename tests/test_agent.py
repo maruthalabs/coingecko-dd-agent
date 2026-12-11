@@ -139,7 +139,7 @@ class TestAnalyze(unittest.TestCase):
         memo = render_memo(rep, client)
         self.assertIn("## Verdict:", memo)
         self.assertIn("onchain_pools", memo)
-        self.assertIn("Data by CoinGecko", memo)
+        self.assertIn("Data powered by CoinGecko", memo)
         self.assertIn("api.coingecko.com", memo)
 
 

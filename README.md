@@ -74,7 +74,9 @@ Sample output: [examples/sample-memo-bonk.md](examples/sample-memo-bonk.md)
 and [examples/sample-memo-slerf.md](examples/sample-memo-slerf.md),
 generated from live pro endpoints with the Analyst key active: DEX
 liquidity and top-10 holder share are populated, and the Sources log
-shows every call at HTTP 200. Without a key the same runs degrade
+shows every data call at HTTP 200 (two category-slug fallbacks return
+404, are logged as such, and the final slug answers 200). Without a
+key the same runs degrade
 honestly, reporting the onchain checks as unknowns instead of zeros.
 
 ## How CoinGecko API is used
@@ -120,11 +122,14 @@ pro-plan base URL/header, network-failure handling, volatility math.
 
 ## Results (live sample runs, 11 Dec 2026)
 
-- BONK: ELEVATED RISK, 32/100. Market cap $163.75M, but DEX liquidity
-  is $690.0K (under 2% of cap: the quoted cap is not exitable) and the
+Data powered by [CoinGecko](https://www.coingecko.com); on-chain data
+powered by CoinGecko API.
+
+- BONK: ELEVATED RISK, 32/100. Market cap $162.89M, but DEX liquidity
+  is $687.8K (under 2% of cap: the quoted cap is not exitable) and the
   top 10 holders hold 40.40%. Full memo:
   [examples/sample-memo-bonk.md](examples/sample-memo-bonk.md)
-- SLERF: HIGH RISK, 87/100. Market cap $5.61M, 24h volume $66.94,
+- SLERF: HIGH RISK, 87/100. Market cap $5.60M, 24h volume $66.95,
   daily volatility 106.17%, top 10 holders control 94.79% of supply.
   Full memo: [examples/sample-memo-slerf.md](examples/sample-memo-slerf.md)
 
@@ -146,9 +151,7 @@ Sources and provenance view (every call logged with URL and status):
 
 ![Sources provenance view](docs/04-sources-provenance.png)
 
-Terminal run:
-
-![Terminal run](docs/05-terminal-run.png)
+Terminal run (additional): [docs/05-terminal-run.png](docs/05-terminal-run.png)
 
 Demo video (98 seconds, captioned): [docs/demo-video.mp4](docs/demo-video.mp4)
 

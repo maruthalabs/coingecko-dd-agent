@@ -56,7 +56,8 @@ def render_memo(rep: Report, client: CoinGeckoClient) -> str:
         lines.append(f"- `{r.name}`: {r.url} -> {status}" + (f" ({r.error})" if r.error else ""))
     lines.append("")
     lines.append("---")
-    lines.append("Data by CoinGecko (https://www.coingecko.com). This memo is "
+    lines.append("Data powered by CoinGecko (https://www.coingecko.com); "
+                 "on-chain data powered by CoinGecko API. This memo is "
                  "research tooling output, not financial advice. Risk scoring "
                  "is a transparent rule set over the figures above; it does "
                  "not audit the token's program code, mint/freeze authorities "
