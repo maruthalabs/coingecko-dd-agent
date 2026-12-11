@@ -1,0 +1,42 @@
+"""CLI: python3 -m coingecko_dd <mint-or-symbol> [--days 30] [--out memo.md] [--json]"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+
+from .analyze import analyze
+from .client import CoinGeckoClient
+from .memo import render_memo
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="coingecko_dd",
+        description="Solana token due-diligence memo from CoinGecko data.")
+    parser.add_argument("token", help="Solana mint address, CoinGecko id, or symbol/name")
+    parser.add_argument("--days", type=int, default=30, help="price-history window (default 30)")
+    parser.add_argument("--out", help="write memo to this file instead of stdout")
+    parser.add_argument("--json", action="store_true", help="also emit the structured report as JSON")
+    args = parser.parse_args(argv)
+
+    client = CoinGeckoClient.from_env()
+    report = analyze(client, args.token, days=args.days)
+    memo = render_memo(report, client)
+
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            fh.write(memo)
+        print(f"memo written to {args.out}", file=sys.stderr)
+    else:
+        print(memo)
+    if args.json:
+        payload = asdict(report)
+        payload["sources"] = [asdict(r) for r in client.provenance]
+        print(json.dumps(payload, indent=2, default=str))
+    return 0 if report.verdict != "INSUFFICIENT DATA" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

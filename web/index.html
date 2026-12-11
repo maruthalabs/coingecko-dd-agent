@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solana Token Due-Diligence Agent</title>
+<style>
+  body { font-family: ui-monospace, Menlo, monospace; background:#0b0e11; color:#e6edf3;
+         max-width: 860px; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.3rem; } .sub { color:#8b949e; }
+  form { display:flex; gap:.5rem; margin:1rem 0; }
+  input { flex:1; padding:.6rem; background:#161b22; border:1px solid #30363d; color:#e6edf3; border-radius:6px; }
+  button { padding:.6rem 1rem; background:#238636; border:0; color:#fff; border-radius:6px; cursor:pointer; }
+  #verdict { font-weight:bold; margin:.8rem 0; }
+  pre { white-space:pre-wrap; background:#161b22; border:1px solid #30363d; border-radius:6px; padding:1rem; }
+  footer { color:#8b949e; font-size:.85rem; margin-top:1rem; }
+</style>
+</head>
+<body>
+<h1>Solana Token Due-Diligence Agent</h1>
+<p class="sub">Paste a Solana mint address or a symbol. The agent pulls live CoinGecko
+market + onchain data and writes a memo where every figure names its endpoint.</p>
+<form id="f">
+  <input id="token" placeholder="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 or BONK" required>
+  <button type="submit">Run due diligence</button>
+</form>
+<div id="verdict"></div>
+<pre id="out">No run yet.</pre>
+<footer>Data by CoinGecko. Research tooling, not financial advice.</footer>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const token = document.getElementById('token').value.trim();
+  const out = document.getElementById('out');
+  const verdict = document.getElementById('verdict');
+  out.textContent = 'Fetching CoinGecko data...';
+  verdict.textContent = '';
+  try {
+    const r = await fetch('/api/dd?token=' + encodeURIComponent(token));
+    const d = await r.json();
+    if (!r.ok) { out.textContent = 'Error: ' + (d.error || r.status); return; }
+    verdict.textContent = 'Verdict: ' + d.verdict + (d.risk_score === null ? '' : ' (risk ' + d.risk_score + '/100)');
+    out.textContent = d.memo;
+  } catch (err) { out.textContent = 'Request failed: ' + err; }
+});
+</script>
+</body>
+</html>

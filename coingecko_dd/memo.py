@@ -1,0 +1,65 @@
+"""Render a Report as a sourced Markdown due-diligence memo."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from .analyze import Report
+from .client import CoinGeckoClient
+
+
+def render_memo(rep: Report, client: CoinGeckoClient) -> str:
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines = []
+    lines.append(f"# Token due-diligence memo: {rep.name} ({rep.symbol})")
+    lines.append("")
+    lines.append(f"- Query: `{rep.query}`")
+    if rep.mint:
+        lines.append(f"- Solana mint: `{rep.mint}`")
+    if rep.coin_id:
+        lines.append(f"- CoinGecko id: `{rep.coin_id}`")
+    lines.append(f"- Generated: {now}")
+    lines.append("")
+    score = "n/a" if rep.risk_score is None else f"{rep.risk_score}/100"
+    lines.append(f"## Verdict: {rep.verdict} (risk score {score})")
+    lines.append("")
+    lines.append("## Figures (each tied to its endpoint)")
+    lines.append("")
+    if rep.metrics:
+        lines.append("| Metric | Value | Source endpoint |")
+        lines.append("|---|---|---|")
+        for m in rep.metrics:
+            lines.append(f"| {m.label} | {m.value} | {m.source} |")
+    else:
+        lines.append("No figures could be retrieved.")
+    lines.append("")
+    lines.append("## Red flags")
+    lines.append("")
+    lines.extend([f"- {f}" for f in rep.red_flags] or ["- none triggered by available data"])
+    lines.append("")
+    lines.append("## Positive signals")
+    lines.append("")
+    lines.extend([f"- {p}" for p in rep.positives] or ["- none recorded"])
+    lines.append("")
+    if rep.comparables:
+        lines.append("## Same-category comparables (category_markets)")
+        lines.append("")
+        lines.extend([f"- {c}" for c in rep.comparables])
+        lines.append("")
+    lines.append("## Unknowns (not established by the data retrieved)")
+    lines.append("")
+    lines.extend([f"- {u}" for u in rep.unknowns] or ["- none"])
+    lines.append("")
+    lines.append("## Sources")
+    lines.append("")
+    for r in client.provenance:
+        status = r.status if r.status is not None else "no response"
+        lines.append(f"- `{r.name}`: {r.url} -> {status}" + (f" ({r.error})" if r.error else ""))
+    lines.append("")
+    lines.append("---")
+    lines.append("Data by CoinGecko (https://www.coingecko.com). This memo is "
+                 "research tooling output, not financial advice. Risk scoring "
+                 "is a transparent rule set over the figures above; it does "
+                 "not audit the token's program code, mint/freeze authorities "
+                 "beyond what the listed endpoints return, or off-chain claims.")
+    lines.append("")
+    return "\n".join(lines)
