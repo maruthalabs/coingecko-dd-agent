@@ -22,6 +22,21 @@ def render_memo(rep: Report, client: CoinGeckoClient) -> str:
     score = "n/a" if rep.risk_score is None else f"{rep.risk_score}/100"
     lines.append(f"## Verdict: {rep.verdict} (risk score {score})")
     lines.append("")
+    lines.append(f"Coverage: {rep.checks_run} of {rep.checks_possible} checks ran "
+                 "on retrieved data. Missing checks are listed under Unknowns, "
+                 "never scored as safe.")
+    lines.append("")
+    if rep.score_breakdown:
+        lines.append("## Risk score breakdown (points per rule)")
+        lines.append("")
+        for entry in rep.score_breakdown:
+            lines.append(f"- {entry['rule']}: +{entry['points']}")
+        total = sum(e["points"] for e in rep.score_breakdown)
+        if rep.risk_score is not None and total > rep.risk_score:
+            lines.append(f"- total {total}, capped at {rep.risk_score}/100")
+        else:
+            lines.append(f"- total: {total}/100")
+        lines.append("")
     lines.append("## Figures (each tied to its endpoint)")
     lines.append("")
     if rep.metrics:
