@@ -39,6 +39,9 @@ class Report:
     positives: list = field(default_factory=list)
     unknowns: list = field(default_factory=list)
     comparables: list = field(default_factory=list)
+    score_breakdown: list = field(default_factory=list)  # [{rule, points}]
+    checks_run: int = 0
+    checks_possible: int = 8
     verdict: str = "INSUFFICIENT DATA"
     risk_score: Optional[int] = None  # 0 (lowest risk) .. 100
 
@@ -69,12 +72,15 @@ def daily_volatility_pct(prices: list) -> Optional[float]:
     """
     by_day = {}
     for p in prices or []:
-        if p and len(p) > 1 and p[1]:
+        if p and len(p) > 1 and p[1] and p[1] > 0:
             by_day[int(p[0]) // 86_400_000] = p[1]
-    closes = [by_day[d] for d in sorted(by_day)]
-    if len(closes) < 3:
+    days_sorted = sorted(by_day)
+    if len(days_sorted) < 3:
         return None
-    returns = [math.log(b / a) for a, b in zip(closes, closes[1:]) if a > 0 and b > 0]
+    # Only consecutive UTC days form a daily return. A return spanning a
+    # missing day covers more than one day and would inflate the figure.
+    returns = [math.log(by_day[b] / by_day[a])
+               for a, b in zip(days_sorted, days_sorted[1:]) if b - a == 1]
     if len(returns) < 2:
         return None
     return statistics.pstdev(returns) * 100
@@ -86,9 +92,17 @@ def _category_slug(name: str) -> str:
 
 
 def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
+    if not 1 <= days <= 365:
+        raise ValueError("days must be between 1 and 365")
     rep = Report(query=query)
     risk = 0
     checks = 0
+
+    def flag(points: int, rule: str, message: str) -> None:
+        nonlocal risk
+        risk += points
+        rep.score_breakdown.append({"rule": rule, "points": points})
+        rep.red_flags.append(message)
 
     # --- resolve the token --------------------------------------------------
     if looks_like_solana_mint(query):
@@ -99,10 +113,25 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
     else:
         found = client.search(query)
         if found.ok:
-            coins = found.data.get("coins") or []
-            solana_coins = [c for c in coins]
-            if solana_coins:
-                rep.coin_id = solana_coins[0].get("id")
+            coins = [c for c in (found.data.get("coins") or []) if isinstance(c, dict)]
+            if coins:
+                # Search ranking is not identity: prefer an exact symbol,
+                # id, or name match over the first ranked result, and say
+                # so when several coins share the exact symbol.
+                q = query.strip().lower()
+                exact = [c for c in coins
+                         if q in ((c.get("symbol") or "").lower(),
+                                  (c.get("id") or "").lower(),
+                                  (c.get("name") or "").lower())]
+                chosen = exact[0] if exact else coins[0]
+                rep.coin_id = chosen.get("id")
+                same_symbol = [c for c in coins
+                               if (c.get("symbol") or "").lower() == q]
+                if len(same_symbol) > 1:
+                    rep.unknowns.append(
+                        f"symbol {query.strip().upper()} matches "
+                        f"{len(same_symbol)} CoinGecko coins; resolved to "
+                        f"{rep.coin_id} by search rank - verify the mint")
 
     coin = client.coin(rep.coin_id) if rep.coin_id else None
     md = {}
@@ -131,11 +160,9 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
         rep.metrics.append(Metric("Market cap", _usd(mcap), "coin"))
         checks += 1
         if mcap < 1_000_000:
-            risk += 25
-            rep.red_flags.append(f"micro market cap ({_usd(mcap)}): exit liquidity is fragile")
+            flag(25, "micro market cap", f"micro market cap ({_usd(mcap)}): exit liquidity is fragile")
         elif mcap < 10_000_000:
-            risk += 12
-            rep.red_flags.append(f"small market cap ({_usd(mcap)})")
+            flag(12, "small market cap", f"small market cap ({_usd(mcap)})")
         else:
             rep.positives.append(f"market cap {_usd(mcap)} is above micro-cap range")
     if volume is not None:
@@ -145,19 +172,16 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
             rep.metrics.append(Metric("Volume / market cap (24h)", f"{ratio:.3f}", "coin (derived)"))
             checks += 1
             if ratio < 0.01:
-                risk += 20
-                rep.red_flags.append("24h volume under 1% of market cap: thin trading, price easily moved")
+                flag(20, "volume under 1% of market cap", "24h volume under 1% of market cap: thin trading, price easily moved")
             elif ratio > 1.0:
-                risk += 10
-                rep.red_flags.append("24h volume exceeds market cap: churn/wash-trading pattern possible")
+                flag(10, "volume exceeds market cap", "24h volume exceeds market cap: churn/wash-trading pattern possible")
             else:
                 rep.positives.append("volume/market-cap ratio in a normal trading range")
     if fdv and mcap:
         rep.metrics.append(Metric("Fully diluted valuation", _usd(fdv), "coin"))
         checks += 1
         if fdv > 3 * mcap:
-            risk += 12
-            rep.red_flags.append(f"FDV is {fdv/mcap:.1f}x market cap: large unlocked supply overhang")
+            flag(12, "FDV over 3x market cap", f"FDV is {fdv/mcap:.1f}x market cap: large unlocked supply overhang")
 
     for label, key in (("24h change", "price_change_percentage_24h"),
                        ("7d change", "price_change_percentage_7d"),
@@ -171,8 +195,7 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
         rep.metrics.append(Metric("Distance from ATH", _pct(ath_change), "coin"))
         checks += 1
         if ath_change < -90:
-            risk += 10
-            rep.red_flags.append("more than 90% below all-time high")
+            flag(10, "more than 90% below ATH", "more than 90% below all-time high")
 
     # --- price history / volatility ----------------------------------------
     if rep.coin_id:
@@ -183,11 +206,9 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
                 rep.metrics.append(Metric(f"Daily volatility ({days}d)", f"{vol:.2f}%", "market_chart (derived)"))
                 checks += 1
                 if vol > 15:
-                    risk += 20
-                    rep.red_flags.append(f"extreme daily volatility ({vol:.1f}% std-dev of daily returns)")
+                    flag(20, "extreme daily volatility", f"extreme daily volatility ({vol:.1f}% std-dev of daily returns)")
                 elif vol > 8:
-                    risk += 10
-                    rep.red_flags.append(f"high daily volatility ({vol:.1f}%)")
+                    flag(10, "high daily volatility", f"high daily volatility ({vol:.1f}%)")
                 else:
                     rep.positives.append(f"daily volatility {vol:.1f}% is within normal crypto range")
         else:
@@ -195,35 +216,103 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
 
     # --- Solana onchain: liquidity + holders -------------------------------
     if rep.mint:
-        pools = client.onchain_pools(rep.mint)
-        if pools.ok:
-            items = pools.data.get("data") or []
-            reserves = []
-            for it in items:
-                attrs = it.get("attributes") or {}
-                r = attrs.get("reserve_in_usd")
-                try:
-                    reserves.append(float(r))
-                except (TypeError, ValueError):
-                    pass
-            if reserves:
-                total_liq = sum(reserves)
-                rep.metrics.append(Metric("DEX liquidity (largest pools page)", _usd(total_liq), "onchain_pools"))
-                rep.metrics.append(Metric("Pools found", str(len(items)), "onchain_pools"))
-                checks += 1
-                if total_liq < 50_000:
-                    risk += 30
-                    rep.red_flags.append(f"DEX liquidity only {_usd(total_liq)}: a single mid-size sell can collapse price")
-                elif total_liq < 250_000:
-                    risk += 15
-                    rep.red_flags.append(f"thin DEX liquidity ({_usd(total_liq)})")
-                else:
-                    rep.positives.append(f"DEX liquidity {_usd(total_liq)} across {len(items)} pools")
-                if mcap and total_liq / mcap < 0.02:
-                    risk += 10
-                    rep.red_flags.append("liquidity under 2% of market cap: quoted cap is not exitable")
+        # The token endpoint reports total_reserve_in_usd across all pools.
+        # Summing the pools page understates liquidity: that page holds
+        # only the first 20 pools and is not sorted by reserve (verified
+        # live on BONK, 2026-12-12: page sum $720,776 vs total reserve
+        # $1,297,058). Prefer the total; fall back to the page sum and
+        # label it a lower bound.
+        token = client.onchain_token(rep.mint)
+        token_attrs = {}
+        if token.ok and isinstance(token.data, dict):
+            token_attrs = ((token.data.get("data") or {}).get("attributes") or {})
+        total_reserve = None
+        try:
+            total_reserve = float(token_attrs.get("total_reserve_in_usd"))
+        except (TypeError, ValueError):
+            pass
+        if total_reserve is not None and total_reserve <= 0:
+            total_reserve = None
+
+        # Cross-check identity and price between the market record and
+        # the onchain record: two CoinGecko views of the same token
+        # should agree. Disagreement is reported, never averaged away.
+        onchain_coin_id = token_attrs.get("coingecko_coin_id")
+        if onchain_coin_id and rep.coin_id and onchain_coin_id != rep.coin_id:
+            rep.unknowns.append(
+                f"identity mismatch: market record is {rep.coin_id} but the "
+                f"onchain record names {onchain_coin_id}; verify the mint")
+        try:
+            onchain_price = float(token_attrs.get("price_usd"))
+        except (TypeError, ValueError):
+            onchain_price = None
+        if onchain_price and price:
+            checks += 1
+            diff_pct = abs(onchain_price - price) / price * 100
+            rep.metrics.append(Metric("Onchain vs market price difference",
+                                      f"{diff_pct:.2f}%", "onchain_token + coin (derived)"))
+            if diff_pct > 10:
+                rep.unknowns.append(
+                    f"onchain price differs from market price by {diff_pct:.1f}%: "
+                    "one of the two records is stale or the token is misresolved")
             else:
-                rep.unknowns.append("pools returned without reserve figures")
+                rep.positives.append(
+                    f"onchain and market prices agree within {diff_pct:.2f}%")
+
+        pools = client.onchain_pools(rep.mint)
+        page_reserves = []
+        pool_rows = []
+        if pools.ok and isinstance(pools.data, dict):
+            pool_rows = pools.data.get("data") or []
+            for it in pool_rows:
+                attrs = it.get("attributes") or {}
+                try:
+                    r = float(attrs.get("reserve_in_usd"))
+                except (TypeError, ValueError):
+                    continue
+                if r > 0:
+                    page_reserves.append(r)
+
+        if total_reserve is not None:
+            total_liq, liq_source = total_reserve, "onchain_token"
+            rep.metrics.append(Metric("DEX liquidity (all pools, total reserve)",
+                                      _usd(total_liq), liq_source))
+        elif page_reserves:
+            total_liq, liq_source = sum(page_reserves), "onchain_pools"
+            rep.metrics.append(Metric("DEX liquidity (first pools page sum, lower bound)",
+                                      _usd(total_liq), liq_source))
+            rep.unknowns.append(
+                "total reserve unavailable; liquidity is the first pools "
+                "page sum and understates the true total")
+        else:
+            total_liq = None
+
+        if pool_rows:
+            rep.metrics.append(Metric("Pools in first page", str(len(pool_rows)),
+                                      "onchain_pools"))
+            if page_reserves:
+                largest_share = max(page_reserves) / sum(page_reserves) * 100
+                rep.metrics.append(Metric("Largest pool share of page reserves",
+                                          f"{largest_share:.1f}%", "onchain_pools (derived)"))
+
+        if total_liq is not None:
+            checks += 1
+            if total_liq < 50_000:
+                flag(30, "DEX liquidity under $50K",
+                     f"DEX liquidity only {_usd(total_liq)}: a single mid-size sell can collapse price")
+            elif total_liq < 250_000:
+                flag(15, "thin DEX liquidity", f"thin DEX liquidity ({_usd(total_liq)})")
+            else:
+                rep.positives.append(f"DEX liquidity {_usd(total_liq)} (source: {liq_source})")
+            if mcap and total_liq / mcap < 0.02:
+                flag(10, "liquidity under 2% of market cap",
+                     "liquidity under 2% of market cap: quoted cap is not exitable")
+            if mcap:
+                rep.metrics.append(Metric("Liquidity / market cap",
+                                          f"{total_liq / mcap * 100:.2f}%",
+                                          f"{liq_source} + coin (derived)"))
+        elif pools.ok or token.ok:
+            rep.unknowns.append("onchain endpoints returned no reserve figures")
         else:
             rep.unknowns.append(f"DEX pool liquidity unavailable ({pools.error}); "
                                 "Analyst key unlocks onchain endpoints")
@@ -245,21 +334,29 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
                 if not isinstance(r, dict):
                     continue
                 a = r.get("attributes") or {}
-                p = r.get("percentage", a.get("percentage"))
+                p_ = r.get("percentage", a.get("percentage"))
                 try:
-                    shares.append(float(p))
+                    share = float(p_)
                 except (TypeError, ValueError):
-                    pass
+                    continue
+                if 0 <= share <= 100:
+                    shares.append(share)
             if shares:
                 top10 = sum(shares)
                 rep.metrics.append(Metric("Top-10 holder share", f"{top10:.2f}%", "onchain_top_holders"))
+                rep.metrics.append(Metric("Largest single holder share", f"{max(shares):.2f}%",
+                                          "onchain_top_holders"))
+                if top10 > 100:
+                    rep.unknowns.append(
+                        f"holder percentages sum to {top10:.1f}%, above 100%: "
+                        "endpoint data is internally inconsistent")
                 checks += 1
                 if top10 > 50:
-                    risk += 25
-                    rep.red_flags.append(f"top 10 holders control {top10:.1f}% of supply: coordinated dump risk")
+                    flag(25, "top-10 holders over 50%",
+                         f"top 10 holders control {top10:.1f}% of supply: coordinated dump risk")
                 elif top10 > 30:
-                    risk += 12
-                    rep.red_flags.append(f"elevated holder concentration (top 10 = {top10:.1f}%)")
+                    flag(12, "top-10 holders over 30%",
+                         f"elevated holder concentration (top 10 = {top10:.1f}%)")
                 else:
                     rep.positives.append(f"top-10 holder share {top10:.1f}% shows no extreme concentration")
             else:
@@ -311,6 +408,11 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
             rep.unknowns.append(f"category comparables unavailable ({err})")
 
     # --- verdict -------------------------------------------------------------
+    rep.checks_run = checks
+    if 0 < checks < 4:
+        rep.unknowns.append(
+            f"low coverage: only {checks} of {rep.checks_possible} checks "
+            "could run; a clean verdict on thin evidence is not safety")
     if checks == 0:
         rep.verdict = "INSUFFICIENT DATA"
         rep.risk_score = None
