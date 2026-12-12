@@ -4,6 +4,35 @@ Every entry names its evidence. Figures below are from live CoinGecko
 pro endpoints on the stated date, reproducible with
 `python3 scripts/live_check.py BONK` and the memos in `examples/`.
 
+## 0.2.0 — 2026-12-13 — packaging, performance, hardening
+
+- `pyproject.toml`: installable with `pip`/`pipx`/`uv tool`, console
+  script `coingecko-dd`, `requires-python >=3.10`, still zero runtime
+  dependencies. Version is single-sourced from
+  `coingecko_dd/_version.py` and sent in the User-Agent
+  (`coingecko-dd-agent/0.2.0`).
+- MIT `LICENSE` (Marutha Labs) added; the public repo previously had no
+  license, so reuse was all-rights-reserved by default.
+- Independent endpoint calls (price history, onchain token/pools/holders)
+  now run concurrently once the token is resolved, instead of four
+  sequential round trips; results are consumed in the original order, so
+  metrics, flags, and provenance semantics are unchanged.
+- Successful GETs are cached in-process for 60s (URL-keyed, thread-safe,
+  `cache_ttl=0` disables); the web demo shares the cache across requests
+  via spawned clients, so repeat lookups do not re-spend API quota.
+- Retries honor `Retry-After` (delta-seconds and HTTP-date, capped at
+  30s) and add jitter to the exponential backoff.
+- Web demo sends a Content-Security-Policy (`default-src 'none'` with
+  inline style/script and same-origin connect) plus frame, permissions,
+  and cross-origin isolation headers on every response.
+- CI matrix extended to Python 3.13/3.14; ruff lint job added (config in
+  `pyproject.toml`); Dependabot keeps GitHub Actions current.
+- `.gitignore` broadened: `.env.*` (with `!.env.example`), venv, build
+  artifacts, editor/OS files.
+- Tests: 19 -> 26, adding cache TTL/expiry, error non-caching, spawned
+  client cache sharing, Retry-After honoring/parsing, jitter, and
+  version/User-Agent consistency. No network in tests, as before.
+
 ## 2026-12-12 — true-data logic, breakdown, coverage, design
 
 - Liquidity now reads the all-pools `total_reserve_in_usd` from
