@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="Solana Token Due-Diligence Agent by Marutha Labs, built with CoinGecko data for the Superteam Long Tail AI Agents track">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07130e"/><stop offset=".45" stop-color="#0a1020"/>
+      <stop offset="1" stop-color="#170b2e"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2ee59d"/><stop offset=".55" stop-color="#2dd4bf"/>
+      <stop offset="1" stop-color="#4cc3ff"/>
+    </linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b18cff"/><stop offset="1" stop-color="#ff7ad9"/>
+    </linearGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#2ee59d"/>
+      <stop offset="1" stop-color="#4cc3ff"/>
+    </linearGradient>
+    <radialGradient id="glowG" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#2ee59d" stop-opacity=".35"/><stop offset="1" stop-color="#2ee59d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowV" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#b18cff" stop-opacity=".32"/><stop offset="1" stop-color="#b18cff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="44" height="44" patternUnits="userSpaceOnUse">
+      <path d="M44 0H0v44" fill="none" stroke="#ffffff" stroke-opacity=".05"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <rect width="1280" height="640" fill="url(#grid)"/>
+  <ellipse cx="240" cy="120" rx="430" ry="300" fill="url(#glowG)"/>
+  <ellipse cx="1120" cy="540" rx="460" ry="320" fill="url(#glowV)"/>
+
+  <!-- combined mark: Marutha shield + magnifier over a gecko-green coin,
+       violet Superteam star accent -->
+  <g transform="translate(118,128)">
+    <path d="M130 6 L238 44 V150 C238 238 190 300 130 332 C70 300 22 238 22 150 V44 Z"
+          fill="#0b1526" stroke="url(#mark)" stroke-width="7"/>
+    <circle cx="118" cy="148" r="74" fill="none" stroke="url(#mark)" stroke-width="15"/>
+    <circle cx="118" cy="148" r="52" fill="#0e2a1e"/>
+    <text x="118" y="172" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif"
+          font-size="62" font-weight="800" fill="#2ee59d">M</text>
+    <line x1="172" y1="202" x2="232" y2="262" stroke="url(#mark)" stroke-width="21" stroke-linecap="round"/>
+    <path d="M238 22 l10.5 25.5 L276 58 l-27.5 10.5 L238 94 l-10.5-25.5 L200 58 l27.5-10.5 Z"
+          fill="url(#violet)"/>
+    <circle cx="52" cy="78" r="9" fill="#4cc3ff"/>
+    <circle cx="212" cy="292" r="7" fill="#ffb454"/>
+  </g>
+
+  <text x="470" y="168" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="25"
+        font-weight="700" letter-spacing="5" fill="#2dd4bf">MARUTHA LABS</text>
+  <text x="466" y="238" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="64"
+        font-weight="800" fill="url(#title)">Solana Token</text>
+  <text x="466" y="308" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="64"
+        font-weight="800" fill="url(#title)">Due-Diligence Agent</text>
+  <text x="470" y="362" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="27" fill="#c6d2e4">
+    True data. Every figure sourced. Every risk point named.</text>
+  <text x="470" y="400" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="23" fill="#8fa0ba">
+    Unknowns are labeled, never guessed.</text>
+
+  <g font-family="Inter,Segoe UI,Arial,sans-serif" font-size="21" font-weight="700">
+    <rect x="470" y="438" width="252" height="46" rx="23" fill="#0e2a1e" stroke="#2ee59d"/>
+    <text x="596" y="468" text-anchor="middle" fill="#2ee59d">● Live CoinGecko data</text>
+    <rect x="740" y="438" width="238" height="46" rx="23" fill="#0d2138" stroke="#4cc3ff"/>
+    <text x="859" y="468" text-anchor="middle" fill="#4cc3ff">Solana onchain checks</text>
+    <rect x="996" y="438" width="216" height="46" rx="23" fill="#241239" stroke="#b18cff"/>
+    <text x="1104" y="468" text-anchor="middle" fill="#cdb2ff">8 of 8 coverage</text>
+  </g>
+
+  <rect x="0" y="556" width="1280" height="84" fill="#000000" fill-opacity=".38"/>
+  <text x="640" y="608" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif"
+        font-size="26" font-weight="700">
+    <tspan fill="#2ee59d">Marutha Labs</tspan><tspan fill="#8fa0ba">  ×  </tspan><tspan fill="#4cc3ff">CoinGecko</tspan><tspan fill="#8fa0ba">  ×  </tspan><tspan fill="#cdb2ff">Superteam Long Tail AI Agents</tspan>
+  </text>
+</svg>
