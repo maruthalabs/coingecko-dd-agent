@@ -29,10 +29,17 @@ number from the Sources section, which logs each API URL and status.
 
 ## How CoinGecko API is used
 
-Six endpoints drive the product: search and contract resolution,
-/coins/{id} market data, market_chart history, onchain pools,
-onchain top holders, and category markets for comparables. CoinGecko
-data is the sole data source; attribution appears in the memo and UI.
+Eight endpoint types drive the product: search and contract
+resolution (exact-symbol match preferred over search rank),
+/coins/{id} market data, market_chart history, onchain token
+(all-pools total reserve plus market-vs-onchain price cross-check),
+onchain pools, onchain top holders, and category markets for
+comparables. CoinGecko data is the sole data source; attribution
+appears in the memo and UI. The memo prints a score breakdown whose
+points sum to the verdict and a coverage count (checks ran of 8), so
+a clean verdict on thin evidence can never read as safety. Live
+proof: scripts/live_check.py asserts these contracts against true
+CoinGecko data; it passed 2026-12-12 (BONK 32/100, coverage 8/8).
 
 ## How Solana is used
 
@@ -47,8 +54,9 @@ Solana holder concentration from CoinGecko onchain endpoints
   demo link), shown live in the demo video
 - Demo video (98 seconds): https://x.com/youethereum/status/2131390511889994032
   (also docs/demo-video.mp4 in the repo)
-- Screenshots: docs/01-landing.png to docs/04-sources-provenance.png
-  embedded in the README; docs/05-terminal-run.png linked as additional
+- Screenshots: docs/06-web-ui-live.png (animated color-coded UI, live
+  BONK run) embedded in the README; banner, logo, and how-it-works
+  diagram in docs/banner.svg, docs/logo.svg, docs/how-it-works.svg
 
 ## 3-minute demo script
 
@@ -72,7 +80,7 @@ installs. "Homework before the trade, in ten seconds."
       top-10 holder share populated, zero 401s in either Sources log;
       local generation runs through the connector helper while the
       shipped agent reads COINGECKO_API_KEY from the environment)
-- [x] Full test suite green (10/10) after wiring
+- [x] Full test suite green (19/19) after wiring; CI on Python 3.10-3.12
 - [x] Create public GitHub repo; push; secret scan clean (fresh repo,
       3 commits, all content from the scanned folder; direct commit-diff
       inspection was unavailable at audit time)
@@ -83,4 +91,4 @@ installs. "Homework before the trade, in ten seconds."
 - [x] Build-in-public post on X: https://x.com/youethereum/status/2131390511889994032
       (posted without @coingecko_api/@superteam tags; a tagging reply
       is the recommended fix before submitting)
-- [ ] Submit on the Earn listing before 15 Dec 23:59 UTC
+- [x] Submit on the Earn listing before 15 Dec 23:59 UTC (submitted 11 Dec 2026 21:39 WIB, "Submission Received"; results 22 Dec 2026)
