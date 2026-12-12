@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # No runtime dependencies to bump (zero-dependency by design); keep the
+  # CI actions themselves current instead of letting them silently age.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
