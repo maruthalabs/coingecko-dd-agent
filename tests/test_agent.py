@@ -13,8 +13,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from coingecko_dd import __version__
 from coingecko_dd.analyze import analyze, daily_volatility_pct, looks_like_solana_mint
-from coingecko_dd.client import CoinGeckoClient, load_dotenv
+from coingecko_dd.client import CoinGeckoClient, load_dotenv, parse_retry_after
 from coingecko_dd.memo import render_memo
 
 MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
@@ -278,6 +279,120 @@ class TestImprovements(unittest.TestCase):
             return 200, {}
         CoinGeckoClient(transport=transport).coin("a/b?x=1")
         self.assertIn("/coins/a%2Fb%3Fx%3D1", seen["url"])
+
+
+class TestCacheAndRetryAfter(unittest.TestCase):
+    def test_successful_get_is_cached_within_ttl(self):
+        calls = {"n": 0}
+
+        def transport(url, headers):
+            calls["n"] += 1
+            return 200, {"coins": []}
+
+        now = [1000.0]
+        client = CoinGeckoClient(transport=transport, cache_ttl=60,
+                                 clock=lambda: now[0])
+        first = client.search("bonk")
+        second = client.search("bonk")
+        self.assertEqual(calls["n"], 1)
+        self.assertFalse(first.cached)
+        self.assertTrue(second.cached)
+        self.assertEqual(len(client.provenance), 2)
+        now[0] += 61  # past the TTL: refetch
+        third = client.search("bonk")
+        self.assertEqual(calls["n"], 2)
+        self.assertFalse(third.cached)
+
+    def test_errors_are_not_cached_and_cache_can_be_disabled(self):
+        calls = {"n": 0}
+
+        def transport(url, headers):
+            calls["n"] += 1
+            return 404, {"error": "nope"}
+
+        client = CoinGeckoClient(transport=transport, sleeper=lambda _: None)
+        client.search("bonk")
+        client.search("bonk")
+        self.assertEqual(calls["n"], 2)
+
+        ok_calls = {"n": 0}
+
+        def ok_transport(url, headers):
+            ok_calls["n"] += 1
+            return 200, {}
+
+        uncached = CoinGeckoClient(transport=ok_transport, cache_ttl=0)
+        uncached.search("bonk")
+        uncached.search("bonk")
+        self.assertEqual(ok_calls["n"], 2)
+
+    def test_spawn_shares_cache_but_not_provenance(self):
+        calls = {"n": 0}
+
+        def transport(url, headers):
+            calls["n"] += 1
+            return 200, {}
+
+        base = CoinGeckoClient(transport=transport)
+        base.search("bonk")
+        sibling = base.spawn()
+        result = sibling.search("bonk")
+        self.assertEqual(calls["n"], 1)
+        self.assertTrue(result.cached)
+        self.assertEqual(len(base.provenance), 1)
+        self.assertEqual(len(sibling.provenance), 1)
+
+    def test_retry_after_header_is_honored(self):
+        calls = {"n": 0}
+        sleeps = []
+
+        def transport(url, headers):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return 429, None, {"Retry-After": "7"}
+            return 200, {"coins": []}, {}
+
+        client = CoinGeckoClient(transport=transport, sleeper=sleeps.append,
+                                 jitter=lambda delay: 0.0)
+        result = client.search("bonk")
+        self.assertTrue(result.ok)
+        self.assertEqual(sleeps, [7.0])  # server hint beats the 2s base
+
+    def test_backoff_includes_jitter(self):
+        calls = {"n": 0}
+        sleeps = []
+
+        def transport(url, headers):
+            calls["n"] += 1
+            return (503, None) if calls["n"] == 1 else (200, {})
+
+        client = CoinGeckoClient(transport=transport, sleeper=sleeps.append,
+                                 jitter=lambda delay: delay * 0.25)
+        client.search("bonk")
+        self.assertEqual(sleeps, [2.5])  # 2s base + 25% jitter
+
+    def test_parse_retry_after_forms_and_cap(self):
+        self.assertEqual(parse_retry_after("5"), 5.0)
+        self.assertEqual(parse_retry_after("9999"), 30.0)  # capped
+        self.assertEqual(parse_retry_after("-3"), 0.0)
+        self.assertIsNone(parse_retry_after("soon"))
+        self.assertIsNone(parse_retry_after(None))
+        from datetime import datetime, timedelta, timezone
+        from email.utils import format_datetime
+        now = datetime(2026, 12, 13, tzinfo=timezone.utc)
+        when = format_datetime(now + timedelta(seconds=10))
+        self.assertAlmostEqual(parse_retry_after(when, now=now), 10.0, places=3)
+
+    def test_user_agent_carries_package_version(self):
+        seen = {}
+
+        def transport(url, headers):
+            seen.update(headers)
+            return 200, {}
+
+        CoinGeckoClient(transport=transport).search("bonk")
+        self.assertEqual(seen["User-Agent"], f"coingecko-dd-agent/{__version__}")
+        self.assertEqual(__version__, "0.2.0")
 
 
 if __name__ == "__main__":
