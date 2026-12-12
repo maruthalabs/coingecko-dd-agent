@@ -1,13 +1,20 @@
-"""Tests with a mocked CoinGecko transport. Run: python3 -m unittest discover -s tests -v"""
+"""Logic tests over recorded-shape CoinGecko payloads.
+
+Run: python3 -m unittest discover -s tests -v
+Live proof against true CoinGecko data is scripts/live_check.py; these
+tests pin the rules so a refactor cannot silently change a verdict.
+"""
 import math
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from coingecko_dd.analyze import analyze, daily_volatility_pct, looks_like_solana_mint
-from coingecko_dd.client import CoinGeckoClient
+from coingecko_dd.client import CoinGeckoClient, load_dotenv
 from coingecko_dd.memo import render_memo
 
 MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
@@ -160,10 +167,117 @@ class TestClient(unittest.TestCase):
         def transport(url, headers):
             raise OSError("boom")
 
-        client = CoinGeckoClient(transport=transport)
+        client = CoinGeckoClient(transport=transport, sleeper=lambda _: None)
         result = client.search("bonk")
         self.assertFalse(result.ok)
         self.assertIn("network", result.error)
+
+
+class TestImprovements(unittest.TestCase):
+    def test_exact_symbol_beats_search_rank(self):
+        fx = healthy_fixtures()
+        fx["/search"] = (200, {"coins": [
+            {"id": "dogebonk", "symbol": "DOBO", "name": "DogeBonk"},
+            {"id": "bonk", "symbol": "BONK", "name": "Bonk"},
+        ]})
+        rep = analyze(CoinGeckoClient(transport=make_transport(fx)), "BONK")
+        self.assertEqual(rep.coin_id, "bonk")
+
+    def test_ambiguous_symbol_is_an_unknown(self):
+        fx = healthy_fixtures()
+        fx["/search"] = (200, {"coins": [
+            {"id": "bonk", "symbol": "BONK", "name": "Bonk"},
+            {"id": "bonk-2", "symbol": "BONK", "name": "Bonk Two"},
+        ]})
+        rep = analyze(CoinGeckoClient(transport=make_transport(fx)), "BONK")
+        self.assertTrue(any("matches 2 CoinGecko coins" in u for u in rep.unknowns))
+
+    def test_breakdown_sums_to_score_and_coverage_counts(self):
+        fx = healthy_fixtures()
+        fx["/coins/bonk"] = (200, {
+            "id": "bonk", "name": "Risky", "symbol": "rsk",
+            "platforms": {"solana": MINT}, "categories": [],
+            "market_data": {
+                "current_price": {"usd": 0.001},
+                "market_cap": {"usd": 200_000},
+                "total_volume": {"usd": 500},
+                "fully_diluted_valuation": {"usd": 5_000_000},
+                "ath_change_percentage": {"usd": -97.0},
+            },
+        })
+        fx["/pools"] = (200, {"data": [{"attributes": {"reserve_in_usd": "3000"}}]})
+        fx["/top_holders"] = (200, {"data": [{"attributes": {"percentage": "60.0"}}]})
+        rep = analyze(CoinGeckoClient(transport=make_transport(fx)), MINT)
+        total = sum(e["points"] for e in rep.score_breakdown)
+        self.assertEqual(rep.risk_score, min(total, 100))
+        self.assertGreaterEqual(rep.checks_run, 6)
+        self.assertEqual(rep.checks_possible, 8)
+
+    def test_total_reserve_preferred_over_pools_page_sum(self):
+        fx = healthy_fixtures()
+        # pools page sums to $60M in the fixture; the token endpoint
+        # reports the all-pools total and must win.
+        fx["/onchain/networks/solana/tokens/"] = (200, {"data": {"attributes": {
+            "total_reserve_in_usd": "1297057.58",
+            "price_usd": "0.00002",
+            "coingecko_coin_id": "bonk",
+        }}})
+        rep = analyze(CoinGeckoClient(transport=make_transport(fx)), MINT)
+        liq = [m for m in rep.metrics if m.label.startswith("DEX liquidity")]
+        self.assertEqual(len(liq), 1)
+        self.assertEqual(liq[0].source, "onchain_token")
+        self.assertIn("1.30M", liq[0].value)
+        self.assertTrue(any(m.label == "Largest pool share of page reserves"
+                            for m in rep.metrics))
+        self.assertTrue(any(m.label == "Largest single holder share"
+                            for m in rep.metrics))
+
+    def test_volatility_ignores_returns_across_missing_days(self):
+        day = 86_400_000
+        # flat on consecutive days, then a jump after a 10-day gap: the
+        # jump is not a daily return and must not inflate volatility.
+        prices = [[i * day, 10.0] for i in range(5)] + [[15 * day, 40.0]]
+        self.assertAlmostEqual(daily_volatility_pct(prices), 0.0, places=6)
+
+    def test_days_range_validated(self):
+        client = CoinGeckoClient(transport=make_transport({}))
+        with self.assertRaises(ValueError):
+            analyze(client, "BONK", days=0)
+        with self.assertRaises(ValueError):
+            analyze(client, "BONK", days=366)
+
+    def test_dotenv_fills_gaps_but_environment_wins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, ".env")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("# comment\nCG_TEST_A=from-file\nCG_TEST_B=from-file\n")
+            os.environ["CG_TEST_B"] = "from-env"
+            try:
+                load_dotenv(path)
+                self.assertEqual(os.environ.get("CG_TEST_A"), "from-file")
+                self.assertEqual(os.environ.get("CG_TEST_B"), "from-env")
+            finally:
+                os.environ.pop("CG_TEST_A", None)
+                os.environ.pop("CG_TEST_B", None)
+
+    def test_transient_503_retried_once_in_provenance(self):
+        calls = {"n": 0}
+        def transport(url, headers):
+            calls["n"] += 1
+            return (503, None) if calls["n"] == 1 else (200, {"coins": []})
+        client = CoinGeckoClient(transport=transport, sleeper=lambda _: None)
+        result = client.search("bonk")
+        self.assertTrue(result.ok)
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(len(client.provenance), 1)
+
+    def test_path_segments_are_quoted(self):
+        seen = {}
+        def transport(url, headers):
+            seen["url"] = url
+            return 200, {}
+        CoinGeckoClient(transport=transport).coin("a/b?x=1")
+        self.assertIn("/coins/a%2Fb%3Fx%3D1", seen["url"])
 
 
 if __name__ == "__main__":
