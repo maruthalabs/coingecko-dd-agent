@@ -27,6 +27,29 @@ SOLANA_NETWORK = "solana"
 Transport = Callable[[str, dict], "tuple[int, Any]"]
 
 
+def load_dotenv(path: str = ".env") -> None:
+    """Load KEY=value lines from a local .env file into os.environ.
+
+    Variables already set in the environment win; the file only fills
+    gaps. Missing or unreadable files are ignored, so keyless public
+    access still works. Values are never printed or logged.
+    """
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
 def connector_transport(helper_path: str) -> Transport:
     """Transport that shells out to a credential helper (see from_env).
 
@@ -74,6 +97,7 @@ class CoinGeckoClient:
 
     @classmethod
     def from_env(cls) -> "CoinGeckoClient":
+        load_dotenv()
         helper = os.environ.get("COINGECKO_CONNECTOR_HELPER")
         if helper:
             # Local-only path: route calls through a credential-helper
@@ -84,9 +108,10 @@ class CoinGeckoClient:
             # COINGECKO_API_KEY instead.
             return cls(api_key="connector", plan="pro",
                        transport=connector_transport(helper))
+        plan = (os.environ.get("COINGECKO_PLAN") or "demo").lower()
         return cls(
             api_key=os.environ.get("COINGECKO_API_KEY") or None,
-            plan=(os.environ.get("COINGECKO_PLAN") or "demo").lower(),
+            plan=plan if plan in ("demo", "pro") else "demo",
         )
 
     @property
@@ -121,14 +146,22 @@ class CoinGeckoClient:
             url += "?" + urllib.parse.urlencode(params)
         transport = self.transport or self._default_transport
         status, data = None, None
+        # Bounded retry for transient failures only: rate limit (429),
+        # gateway errors (502/503/504), and network exceptions. GETs are
+        # idempotent, so retrying cannot change server state. One
+        # provenance entry is recorded per logical call, with the final
+        # status, so the Sources log stays one line per figure.
         for attempt in range(3):
             try:
                 status, data = transport(url, self._headers())
             except Exception as exc:  # network failure: record, never raise
+                if attempt < 2:
+                    self.sleeper(1.0 * (attempt + 1))
+                    continue
                 result = ApiResult(name=name, url=url, status=None, error=f"network: {exc}")
                 self.provenance.append(result)
                 return result
-            if status != 429:
+            if status not in (429, 502, 503, 504):
                 break
             if attempt < 2:
                 self.sleeper(2.0 * (attempt + 1))
@@ -145,28 +178,28 @@ class CoinGeckoClient:
         return self.get("search", "/search", {"query": query})
 
     def coin(self, coin_id: str) -> ApiResult:
-        return self.get("coin", f"/coins/{coin_id}", {
+        return self.get("coin", f"/coins/{urllib.parse.quote(coin_id, safe='')}", {
             "localization": "false", "tickers": "false", "market_data": "true",
             "community_data": "false", "developer_data": "false", "sparkline": "false",
         })
 
     def coin_by_contract(self, contract: str) -> ApiResult:
-        return self.get("coin_by_contract", f"/coins/{SOLANA_NETWORK}/contract/{contract}")
+        return self.get("coin_by_contract", f"/coins/{SOLANA_NETWORK}/contract/{urllib.parse.quote(contract, safe='')}")
 
     def market_chart(self, coin_id: str, days: int = 30) -> ApiResult:
-        return self.get("market_chart", f"/coins/{coin_id}/market_chart",
+        return self.get("market_chart", f"/coins/{urllib.parse.quote(coin_id, safe='')}/market_chart",
                         {"vs_currency": "usd", "days": days})
 
     def onchain_token(self, address: str) -> ApiResult:
-        return self.get("onchain_token", f"/onchain/networks/{SOLANA_NETWORK}/tokens/{address}")
+        return self.get("onchain_token", f"/onchain/networks/{SOLANA_NETWORK}/tokens/{urllib.parse.quote(address, safe='')}")
 
     def onchain_pools(self, address: str) -> ApiResult:
         return self.get("onchain_pools",
-                        f"/onchain/networks/{SOLANA_NETWORK}/tokens/{address}/pools")
+                        f"/onchain/networks/{SOLANA_NETWORK}/tokens/{urllib.parse.quote(address, safe='')}/pools")
 
     def onchain_top_holders(self, address: str) -> ApiResult:
         return self.get("onchain_top_holders",
-                        f"/onchain/networks/{SOLANA_NETWORK}/tokens/{address}/top_holders")
+                        f"/onchain/networks/{SOLANA_NETWORK}/tokens/{urllib.parse.quote(address, safe='')}/top_holders")
 
     def category_markets(self, category: str, per_page: int = 10) -> ApiResult:
         return self.get("category_markets", "/coins/markets", {
