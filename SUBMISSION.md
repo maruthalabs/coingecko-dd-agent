@@ -50,7 +50,7 @@ Solana holder concentration from CoinGecko onchain endpoints
 ## Links
 
 - Public GitHub repo: https://github.com/maruthalabs/coingecko-dd-agent
-- Demo: LIVE_DEMO_URL (TODO: fill after Vercel deploy) — web UI in web/,
+- Demo: https://coingecko-dd-agent.vercel.app — web UI in web/,
   also runs locally from the README; shown live in the demo video
 - Demo video (98 seconds): https://x.com/youethereum/status/2131390511889994032
   (also docs/demo-video.mp4 in the repo)
