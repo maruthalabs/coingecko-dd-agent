@@ -14,7 +14,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from coingecko_dd import __version__
-from coingecko_dd.analyze import analyze, daily_volatility_pct, looks_like_solana_mint
+from coingecko_dd.analyze import (
+    analyze,
+    daily_volatility_pct,
+    extract_identity,
+    looks_like_solana_mint,
+)
 from coingecko_dd.client import CoinGeckoClient, load_dotenv, parse_retry_after
 from coingecko_dd.memo import render_memo
 
@@ -39,6 +44,19 @@ def healthy_fixtures():
             "id": "bonk", "name": "Bonk", "symbol": "bonk",
             "platforms": {"solana": MINT},
             "categories": ["meme-token"],
+            "image": {"large": "https://assets.coingecko.com/coins/images/1/large/bonk.png",
+                      "small": "https://coin-images.coingecko.com/coins/images/1/small/bonk.png"},
+            "links": {"homepage": ["https://bonkcoin.com", ""],
+                      "twitter_screen_name": "bonk_inu",
+                      "telegram_channel_identifier": "bonk_inu",
+                      "chat_url": ["https://discord.com/invite/bonk"],
+                      "subreddit_url": "https://www.reddit.com/r/bonk",
+                      "repos_url": {"github": ["https://github.com/BonkLabs"]}},
+            "genesis_date": "2022-12-25", "market_cap_rank": 61,
+            "description": {"en": "<p>Bonk is a <b>dog</b> coin.</p>"},
+            "community_data": {"twitter_followers": 400000,
+                               "telegram_channel_user_count": 50000},
+            "developer_data": {"stars": 120, "forks": 30},
             "market_data": {
                 "current_price": {"usd": 0.00002},
                 "market_cap": {"usd": 1_500_000_000},
@@ -393,6 +411,140 @@ class TestCacheAndRetryAfter(unittest.TestCase):
         CoinGeckoClient(transport=transport).search("bonk")
         self.assertEqual(seen["User-Agent"], f"coingecko-dd-agent/{__version__}")
         self.assertEqual(__version__, "0.2.0")
+
+
+class TestDeadlineBudget(unittest.TestCase):
+    """Serverless budget: retries/sleeps bounded by an overall deadline."""
+
+    def test_retry_after_capped_by_max_retry_after(self):
+        calls = {"n": 0}
+        sleeps = []
+
+        def transport(url, headers):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return 429, None, {"Retry-After": "30"}
+            return 200, {"coins": []}, {}
+
+        client = CoinGeckoClient(transport=transport, sleeper=sleeps.append,
+                                 jitter=lambda delay: delay,
+                                 max_retry_after=3.0, max_attempts=2)
+        self.assertTrue(client.search("bonk").ok)
+        self.assertEqual(sleeps, [3.0])  # 30s hint + jitter capped to 3s
+        self.assertEqual(calls["n"], 2)  # exactly one retry
+
+    def test_no_retry_when_wait_would_cross_deadline(self):
+        calls = {"n": 0}
+        sleeps = []
+        now = [1000.0]
+
+        def transport(url, headers):
+            calls["n"] += 1
+            return 429, None, {"Retry-After": "30"}
+
+        client = CoinGeckoClient(transport=transport, sleeper=sleeps.append,
+                                 jitter=lambda delay: 0.0, clock=lambda: now[0],
+                                 deadline=now[0] + 2.0, max_retry_after=3.0,
+                                 max_attempts=2)
+        result = client.search("bonk")
+        self.assertEqual(result.status, 429)  # gives up, keeps status
+        self.assertEqual(calls["n"], 1)
+        self.assertEqual(sleeps, [])  # never slept toward the deadline
+
+    def test_calls_past_deadline_fail_fast(self):
+        calls = {"n": 0}
+        now = [1000.0]
+
+        def transport(url, headers):
+            calls["n"] += 1
+            return 200, {}
+
+        client = CoinGeckoClient(transport=transport, clock=lambda: now[0],
+                                 deadline=now[0] - 1)
+        result = client.search("bonk")
+        self.assertFalse(result.ok)
+        self.assertIn("deadline", result.error)
+        self.assertEqual(calls["n"], 0)  # upstream never touched
+
+    def test_slow_rate_limited_upstream_stays_in_budget(self):
+        # Every call 429s with a huge Retry-After; with a fake clock the
+        # whole sequence must end by the deadline, not after 30s sleeps.
+        now = [0.0]
+        sleeps = []
+
+        def sleeper(delay):
+            sleeps.append(delay)
+            now[0] += delay
+
+        def transport(url, headers):
+            now[0] += 1.0  # each upstream call takes 1s
+            return 429, None, {"Retry-After": "30"}
+
+        client = CoinGeckoClient(transport=transport, sleeper=sleeper,
+                                 jitter=lambda delay: 0.0, clock=lambda: now[0],
+                                 deadline=25.0, max_retry_after=3.0,
+                                 max_attempts=2, cache_ttl=0)
+        for i in range(20):  # more calls than analyze makes
+            client.get(f"call{i}", f"/x{i}")
+            if now[0] > 25.0:
+                break
+        self.assertLessEqual(now[0], 26.0)  # last call may straddle by 1s
+        self.assertTrue(all(d <= 3.0 for d in sleeps))
+
+
+class TestIdentity(unittest.TestCase):
+    def test_identity_extracted_and_positive(self):
+        rep = analyze(CoinGeckoClient(transport=make_transport(healthy_fixtures())), MINT)
+        ident = rep.identity
+        self.assertTrue(ident["logo"]["large"].startswith("https://assets.coingecko.com/"))
+        self.assertEqual(ident["website"], "https://bonkcoin.com")
+        kinds = [s["kind"] for s in ident["socials"]]
+        self.assertEqual(kinds, ["x", "telegram", "discord", "reddit", "github"])
+        self.assertEqual(ident["socials"][0]["url"], "https://x.com/bonk_inu")
+        self.assertEqual(ident["genesis_date"], "2022-12-25")
+        self.assertEqual(ident["market_cap_rank"], 61)
+        self.assertEqual(ident["community"]["twitter_followers"], 400000)
+        self.assertEqual(ident["developer"]["stars"], 120)
+        self.assertIn("dog coin", ident["description"])
+        self.assertNotIn("<", ident["description"])
+        self.assertTrue(all(f["level"] == "positive" for f in ident["findings"]))
+        self.assertTrue(any(p.startswith("identity:") for p in rep.positives))
+
+    def test_missing_website_and_socials_are_warnings(self):
+        fx = healthy_fixtures()
+        coin = dict(fx["/coins/bonk"][1])
+        coin.pop("links")
+        coin.pop("image")
+        fx["/coins/bonk"] = (200, coin)
+        rep = analyze(CoinGeckoClient(transport=make_transport(fx)), MINT)
+        warnings = [f["message"] for f in rep.identity["findings"]
+                    if f["level"] == "warning"]
+        self.assertTrue(any("no official website" in w for w in warnings))
+        self.assertTrue(any("no social channels" in w for w in warnings))
+        self.assertTrue(any("no logo" in w for w in warnings))
+        self.assertTrue(any(u.startswith("identity:") for u in rep.unknowns))
+
+    def test_only_https_and_coingecko_image_hosts_kept(self):
+        ident = extract_identity({
+            "image": {"large": "https://evil.example/logo.png",
+                      "small": "http://assets.coingecko.com/x.png"},
+            "links": {"homepage": ["http://insecure.example", "javascript:alert(1)"],
+                      "twitter_screen_name": "bad handle!",
+                      "chat_url": ["https://user:pass@discord.example/invite"]},
+            "platforms": {"solana": MINT},
+        }, MINT)
+        self.assertIsNone(ident["logo"]["large"])
+        self.assertIsNone(ident["logo"]["small"])
+        self.assertIsNone(ident["website"])
+        self.assertEqual(ident["socials"], [])
+
+    def test_memo_has_identity_section(self):
+        client = CoinGeckoClient(transport=make_transport(healthy_fixtures()))
+        memo = render_memo(analyze(client, MINT), client)
+        self.assertIn("## Identity", memo)
+        self.assertIn("https://bonkcoin.com", memo)
+        self.assertIn("https://x.com/bonk_inu", memo)
+        self.assertIn("Market cap rank: #61", memo)
 
 
 if __name__ == "__main__":
