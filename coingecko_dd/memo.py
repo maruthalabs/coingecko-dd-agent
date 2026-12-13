@@ -26,6 +26,37 @@ def render_memo(rep: Report, client: CoinGeckoClient) -> str:
                  "on retrieved data. Missing checks are listed under Unknowns, "
                  "never scored as safe.")
     lines.append("")
+    ident = rep.identity or {}
+    if ident:
+        lines.append("## Identity (from the CoinGecko coin record)")
+        lines.append("")
+        logo = (ident.get("logo") or {}).get("large") or (ident.get("logo") or {}).get("small")
+        if logo:
+            lines.append(f"![{rep.name} logo]({logo})")
+            lines.append("")
+        if ident.get("website"):
+            lines.append(f"- Official website: {ident['website']}")
+        else:
+            lines.append("- Official website: not listed on CoinGecko")
+        for soc in ident.get("socials") or []:
+            handle = f" ({soc['handle']})" if soc.get("handle") else ""
+            lines.append(f"- {soc['label']}{handle}: {soc['url']}")
+        if not ident.get("socials"):
+            lines.append("- Social channels: none listed on CoinGecko")
+        if ident.get("categories"):
+            lines.append(f"- Categories: {', '.join(ident['categories'])}")
+        if ident.get("genesis_date"):
+            lines.append(f"- Genesis date: {ident['genesis_date']}")
+        if ident.get("market_cap_rank") is not None:
+            lines.append(f"- Market cap rank: #{ident['market_cap_rank']}")
+        for chain, contract in (ident.get("platforms") or {}).items():
+            lines.append(f"- Contract ({chain}): `{contract}`")
+        if ident.get("description"):
+            lines.append(f"- Description: {ident['description']}")
+        for f in ident.get("findings") or []:
+            mark = "ok" if f["level"] == "positive" else "warning"
+            lines.append(f"- Identity check [{mark}]: {f['message']}")
+        lines.append("")
     if rep.score_breakdown:
         lines.append("## Risk score breakdown (points per rule)")
         lines.append("")
