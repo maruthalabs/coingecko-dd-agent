@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="Solana Token Due-Diligence Agent — Marutha Labs × CoinGecko × Superteam Long Tail AI Agents" width="100%">
+  <img src="docs/banner.svg" alt="Solana Token Due-Diligence Agent — CoinGecko × Superteam Long Tail AI Agents" width="100%">
 </p>
 
 <p align="center">
@@ -26,6 +26,11 @@ data: if an endpoint does not answer, the memo says so.
 
 Built for the CoinGecko x Superteam "Long Tail" hackathon, AI Agents
 track (1-15 Dec 2026). New project, built during the hackathon window.
+
+**Live demo:** https://coingecko-dd-agent.vercel.app — enter a mint or
+symbol and read the report panel by panel. Data powered by
+[CoinGecko](https://www.coingecko.com); on-chain data powered by
+CoinGecko API.
 
 ## Key logic
 
@@ -79,7 +84,7 @@ required) and the sample memos in `examples/`.
 | Coverage is real, not assumed | Both live sample memos report **8 of 8 checks ran**, with every call in the Sources log at HTTP 200 (two category-slug fallbacks return 404, are logged as such, and the final slug answers 200). |
 | Market and onchain records cross-check each other | BONK onchain vs market price difference **0.25%**; SLERF **0.31%**, computed from `onchain_token.price_usd` against `coin` current price in the same run. |
 | Holder concentration is measured, not inferred | BONK top-10 share **40.39%**, largest single holder **10.62%**. SLERF top-10 **94.79%**, largest single holder **87.10%** (`onchain_top_holders`, live). |
-| Rules cannot silently drift | **30 tests** pin resolution, scoring, coverage, volatility math, retry, and `.env` handling; CI runs them on Python 3.10-3.14 on every push. |
+| Rules cannot silently drift | **42 tests** pin resolution, scoring, coverage, identity validation, volatility math, retry, time budget, and `.env` handling; CI runs them on Python 3.10-3.14 on every push. |
 | No fabricated numbers | `scripts/live_check.py` fails the run if any figure lacks a source endpoint, the breakdown does not sum, or the Sources log is empty. It passed on live data, 2026-12-12. |
 
 ## How the tech works
@@ -99,7 +104,7 @@ python3 -m coingecko_dd DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263
 # CLI: by symbol, memo to a file, structured JSON on stdout
 python3 -m coingecko_dd BONK --out memo.md --json
 
-# Web UI (animated, color-coded verdict, figures, breakdown, sources)
+# Web UI (verdict, identity, figures, breakdown, sources)
 python3 web/server.py --port 8000
 # open http://127.0.0.1:8000  (shareable run link: /?token=BONK)
 
@@ -161,7 +166,13 @@ of the memo:
 - `/search` and `/coins/solana/contract/{mint}` resolve a symbol or mint
   to a CoinGecko coin id (exact-symbol match preferred over rank).
 - `/coins/{id}` supplies price, market cap, FDV, volume, changes, ATH
-  distance, categories, and the Solana mint from `platforms`.
+  distance, categories, and the Solana mint from `platforms`. It also
+  supplies identity validation: coin logo, official website, social
+  accounts (X, Telegram, Discord, Reddit, GitHub), market-cap rank,
+  genesis date, community/developer counts, and contracts. A missing
+  website or social channel is reported as an impersonation-risk
+  finding; a listed channel is a positive signal. Identity findings do
+  not change the risk score.
 - `/coins/{id}/market_chart` supplies the price history behind the
   volatility figure (consecutive-day log returns only).
 - `/onchain/networks/solana/tokens/{mint}` supplies the all-pools
@@ -192,21 +203,21 @@ sends transactions.
 
 ## Web UI
 
-Animated aurora background, gradient typography, and a color for every
-part: green positives, red flags, amber unknowns, violet comparables,
-blue sources with HTTP status pills, pink score-breakdown bars, and a
-verdict banner that turns green, amber, or red by score with an animated
-risk gauge. Motion respects `prefers-reduced-motion`. Every value on the
-page comes from the live API payload; there is no placeholder data.
+Live at https://coingecko-dd-agent.vercel.app (also runs locally with
+`python3 web/server.py`). White and green, plain copy, motion with
+`prefers-reduced-motion` respected. The report reads sideways in five
+panels you sweep left/right: verdict and coin identity (logo, website,
+socials), figures, score breakdown and flags, comparables and
+unknowns, then sources. Every value comes from the live CoinGecko
+payload; there is no placeholder data. CoinGecko attribution is in the
+footer.
 
-![Web UI live run on BONK, true CoinGecko data](docs/06-web-ui-live.png)
-
-Demo video (98 seconds, captioned): [docs/demo-video.mp4](docs/demo-video.mp4)
+Demo video (under 3 minutes, captioned): [docs/demo-video.mp4](docs/demo-video.mp4)
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 30 tests, no network
+python3 -m unittest discover -s tests -v   # 42 tests, no network
 python3 scripts/live_check.py BONK         # live proof, true data, key required
 ```
 
@@ -240,13 +251,13 @@ powered by CoinGecko API.
 - CoinGecko data at work: eight endpoint types, each figure cited,
   onchain total reserve and holders drive the highest-weight rules, and
   the market record is cross-checked against the onchain record.
-- Execution: `python3 -m coingecko_dd <token>` runs end to end with zero
-  installs; animated web UI in `web/`; live proof in
-  `scripts/live_check.py`.
+- Execution: live demo at https://coingecko-dd-agent.vercel.app;
+  `python3 -m coingecko_dd <token>` runs end to end with zero installs;
+  live proof in `scripts/live_check.py`.
 - Solana integration: mint-first input, Solana DEX pools, Solana holder
   data.
-- Design and demo: banner, logo, how-it-works diagram, color-coded
-  animated UI; 3-minute story in SUBMISSION.md.
+- Design and demo: white/green sweep-panel UI with coin identity
+  validation; demo video in `docs/demo-video.mp4`.
 - Track lens (grounded, reliable alone): provenance on every figure,
   score breakdown that sums to the verdict, coverage printed with the
   verdict, explicit unknowns, no fabricated numbers, bounded retry,
