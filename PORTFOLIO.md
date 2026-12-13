@@ -28,7 +28,7 @@ instead of being invented. Live sample runs: BONK scored ELEVATED
 RISK 32/100 (DEX liquidity under 2% of market cap, top-10 holders
 40.40%); SLERF scored HIGH RISK 87/100 (top-10 holders 94.79%, daily
 volatility 106%). Zero third-party dependencies; CLI and one-page web
-UI; 10 automated tests.
+UI; 42 automated tests.
 
 Built for: CoinGecko x Superteam "Long Tail" hackathon, AI Agents
 track (Dec 2026).
@@ -41,7 +41,6 @@ Links:
 - Sample memos: examples/sample-memo-bonk.md,
   examples/sample-memo-slerf.md
 - Public repo: https://github.com/maruthalabs/coingecko-dd-agent
-- Build-in-public post: https://x.com/youethereum/status/2131390511889994032
 
 Skills shown: Python, AI Agents, Solana, API Integration, Data
 Analysis, Risk Scoring
