@@ -14,6 +14,13 @@ can be injected for tests: transport(url, headers) -> (status, parsed_json),
 or (status, parsed_json, response_headers) when it can report headers
 (used to honor Retry-After on 429/503).
 
+An optional absolute ``deadline`` (on the injected clock) bounds a whole
+analysis: per-request timeouts shrink to the remaining budget, retry
+sleeps are capped by ``max_retry_after`` and never cross the deadline,
+and calls past the deadline fail fast as recorded errors (unknowns in
+the memo) instead of hanging. Default None = CLI behavior unchanged;
+the serverless entrypoint sets a tight budget.
+
 Successful GETs are cached in-process for a short TTL (default 60s) so a
 repeat analysis of the same token does not re-spend API quota. Only the
 URL is the cache key; the key itself is never stored. Set cache_ttl=0 to
@@ -43,7 +50,8 @@ RETRYABLE = (429, 502, 503, 504)
 MAX_RETRY_AFTER = 30.0  # cap: never sleep longer than this on a server hint
 
 
-def parse_retry_after(value: Any, now: datetime | None = None) -> float | None:
+def parse_retry_after(value: Any, now: datetime | None = None,
+                      cap: float = MAX_RETRY_AFTER) -> float | None:
     """Retry-After header -> seconds to wait, or None if unparseable.
 
     Accepts both delta-seconds and HTTP-date forms; result is clamped to
@@ -63,7 +71,7 @@ def parse_retry_after(value: Any, now: datetime | None = None) -> float | None:
         if when.tzinfo is None:
             when = when.replace(tzinfo=timezone.utc)
         seconds = (when - (now or datetime.now(timezone.utc))).total_seconds()
-    return min(max(seconds, 0.0), MAX_RETRY_AFTER)
+    return min(max(seconds, 0.0), cap)
 
 
 def load_dotenv(path: str = ".env") -> None:
@@ -133,6 +141,9 @@ class CoinGeckoClient:
     transport: Transport | None = None
     sleeper: Callable[[float], None] = time.sleep
     timeout: float = 20.0
+    max_attempts: int = 3
+    max_retry_after: float = MAX_RETRY_AFTER
+    deadline: float | None = None  # absolute, on self.clock
     cache_ttl: float = 60.0
     clock: Callable[[], float] = time.monotonic
     # Jitter added on top of each backoff delay; injectable for tests.
@@ -182,10 +193,20 @@ class CoinGeckoClient:
                 headers["x-cg-demo-api-key"] = self.api_key
         return headers
 
+    def _remaining(self) -> float | None:
+        """Seconds left before the deadline, or None if unbounded."""
+        if self.deadline is None:
+            return None
+        return self.deadline - self.clock()
+
     def _default_transport(self, url: str, headers: dict) -> tuple:
         req = urllib.request.Request(url, headers=headers)
+        timeout = self.timeout
+        remaining = self._remaining()
+        if remaining is not None:
+            timeout = max(0.1, min(timeout, remaining))
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return resp.status, json.loads(resp.read().decode("utf-8")), dict(resp.headers)
         except urllib.error.HTTPError as exc:
             try:
@@ -198,18 +219,25 @@ class CoinGeckoClient:
             self.provenance.append(result)
         return result
 
-    def _backoff(self, base: float, response_headers: dict | None) -> None:
+    def _backoff(self, base: float, response_headers: dict | None) -> bool:
         """Sleep before a retry: exponential base + jitter, honoring
-        Retry-After when the server sends one (never wait less than it
-        asks, capped by parse_retry_after)."""
+        Retry-After (capped by max_retry_after). Returns False without
+        sleeping when the wait would cross the deadline, so the caller
+        gives up with the current status instead of timing out."""
         delay = base
         if response_headers:
             hinted = parse_retry_after(
                 response_headers.get("Retry-After")
-                or response_headers.get("retry-after"))
+                or response_headers.get("retry-after"),
+                cap=self.max_retry_after)
             if hinted is not None:
                 delay = max(delay, hinted)
-        self.sleeper(delay + self.jitter(delay))
+        delay = min(delay + self.jitter(delay), self.max_retry_after)
+        remaining = self._remaining()
+        if remaining is not None and delay >= remaining:
+            return False
+        self.sleeper(delay)
+        return True
 
     def get(self, name: str, path: str, params: dict | None = None) -> ApiResult:
         url = self.base_url + path
@@ -228,21 +256,27 @@ class CoinGeckoClient:
         # idempotent, so retrying cannot change server state. One
         # provenance entry is recorded per logical call, with the final
         # status, so the Sources log stays one line per figure.
-        for attempt in range(3):
+        attempts = max(1, self.max_attempts)
+        for attempt in range(attempts):
+            remaining = self._remaining()
+            if remaining is not None and remaining <= 0:
+                return self._record(ApiResult(
+                    name=name, url=url, status=status,
+                    error="deadline exceeded before CoinGecko responded"))
             try:
                 outcome = transport(url, self._headers())
                 status, data = outcome[0], outcome[1]
                 response_headers = outcome[2] if len(outcome) > 2 else None
             except Exception as exc:  # noqa: BLE001 - network failure: record, never raise
-                if attempt < 2:
-                    self._backoff(1.0 * (attempt + 1), None)
+                if attempt < attempts - 1 and self._backoff(1.0 * (attempt + 1), None):
                     continue
                 return self._record(ApiResult(name=name, url=url, status=None,
                                               error=f"network: {exc}"))
             if status not in RETRYABLE:
                 break
-            if attempt < 2:
-                self._backoff(2.0 * (attempt + 1), response_headers)
+            if attempt < attempts - 1:
+                if not self._backoff(2.0 * (attempt + 1), response_headers):
+                    break  # wait would cross deadline; keep current status
         if status != 200:
             result = ApiResult(name=name, url=url, status=status,
                                error=f"HTTP {status}")
