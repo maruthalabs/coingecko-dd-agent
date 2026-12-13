@@ -166,9 +166,14 @@ class CoinGeckoClient:
             # COINGECKO_API_KEY instead.
             return cls(api_key="connector", plan="pro",
                        transport=connector_transport(helper))
-        plan = (os.environ.get("COINGECKO_PLAN") or os.environ.get("COINGECKO_PLAN_PRO") or "demo").strip().strip("'\"").lower()
+        raw_plan = os.environ.get("COINGECKO_PLAN") or os.environ.get("COINGECKO_PLAN_PRO")
+        plan = (raw_plan or "").strip().strip("'\"").lower()
         if plan in ("analyst", "paid", "true", "1", "yes"):
             plan = "pro"
+        if plan not in ("demo", "pro"):
+            # A supplied key with no recognizable plan is a pro/Analyst key
+            # (hackathon access); keyless stays on the public demo host.
+            plan = "pro" if os.environ.get("COINGECKO_API_KEY") else "demo"
         return cls(
             api_key=os.environ.get("COINGECKO_API_KEY") or None,
             plan=plan if plan in ("demo", "pro") else "demo",
