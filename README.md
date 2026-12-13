@@ -79,7 +79,7 @@ required) and the sample memos in `examples/`.
 | Coverage is real, not assumed | Both live sample memos report **8 of 8 checks ran**, with every call in the Sources log at HTTP 200 (two category-slug fallbacks return 404, are logged as such, and the final slug answers 200). |
 | Market and onchain records cross-check each other | BONK onchain vs market price difference **0.25%**; SLERF **0.31%**, computed from `onchain_token.price_usd` against `coin` current price in the same run. |
 | Holder concentration is measured, not inferred | BONK top-10 share **40.39%**, largest single holder **10.62%**. SLERF top-10 **94.79%**, largest single holder **87.10%** (`onchain_top_holders`, live). |
-| Rules cannot silently drift | **19 logic tests** pin resolution, scoring, coverage, volatility math, retry, and `.env` handling; CI runs them on Python 3.10-3.12 on every push. |
+| Rules cannot silently drift | **30 tests** pin resolution, scoring, coverage, volatility math, retry, and `.env` handling; CI runs them on Python 3.10-3.14 on every push. |
 | No fabricated numbers | `scripts/live_check.py` fails the run if any figure lacks a source endpoint, the breakdown does not sum, or the Sources log is empty. It passed on live data, 2026-12-12. |
 
 ## How the tech works
@@ -206,7 +206,7 @@ Demo video (98 seconds, captioned): [docs/demo-video.mp4](docs/demo-video.mp4)
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 19 logic tests, no network
+python3 -m unittest discover -s tests -v   # 30 tests, no network
 python3 scripts/live_check.py BONK         # live proof, true data, key required
 ```
 
