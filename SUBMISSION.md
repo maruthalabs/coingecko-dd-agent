@@ -17,7 +17,9 @@ figure names its CoinGecko endpoint and every gap is labeled unknown.
 Long-tail Solana tokens are where people get hurt: thin liquidity,
 concentrated holders, and market caps that cannot actually be exited.
 This agent does the pre-trade homework in seconds. It resolves the token
-on CoinGecko, pulls market structure (cap, FDV, volume ratio, ATH
+on CoinGecko, validates its identity (logo, official website, social
+accounts; missing channels flagged as impersonation risk), pulls market
+structure (cap, FDV, volume ratio, ATH
 distance), computes 30-day volatility from daily closes, reads Solana
 DEX pool liquidity and top-holder concentration from CoinGecko's
 onchain endpoints, and compares the token with same-category peers. The
@@ -50,13 +52,15 @@ Solana holder concentration from CoinGecko onchain endpoints
 ## Links
 
 - Public GitHub repo: https://github.com/maruthalabs/coingecko-dd-agent
-- Demo: https://coingecko-dd-agent.vercel.app — web UI in web/,
-  also runs locally from the README; shown live in the demo video
-- Demo video (98 seconds): https://x.com/youethereum/status/2131390511889994032
-  (also docs/demo-video.mp4 in the repo)
-- Screenshots: docs/06-web-ui-live.png (animated color-coded UI, live
-  BONK run) embedded in the README; banner, logo, and how-it-works
-  diagram in docs/banner.svg, docs/logo.svg, docs/how-it-works.svg
+- Live demo: https://coingecko-dd-agent.vercel.app — white/green
+  sweep-panel UI, verified live 13 Dec 2026 (BONK 32/100, 8/8 checks,
+  logo and socials rendered). Also runs locally from the README.
+- Demo video (under 3 minutes, new UI): docs/demo-video.mp4 in the
+  repo; X post link to be added after posting from @youethereum.
+  (The earlier demo post was deleted by the author; do not link it.)
+- Screenshots: docs/redesign/ (current UI); banner, logo, and
+  how-it-works diagram in docs/banner.svg, docs/logo.svg,
+  docs/how-it-works.svg
 
 ## 3-minute demo script
 
@@ -80,15 +84,17 @@ installs. "Homework before the trade, in ten seconds."
       top-10 holder share populated, zero 401s in either Sources log;
       local generation runs through the connector helper while the
       shipped agent reads COINGECKO_API_KEY from the environment)
-- [x] Full test suite green (30/30 with Vercel handler tests); CI on Python 3.10-3.14
+- [x] Full test suite green (42/42); CI on Python 3.10-3.14
+- [x] Live demo deployed and verified 13 Dec 2026: BONK 32/100, 8/8,
+      identity panel (logo/website/socials) rendering
 - [x] Create public GitHub repo; push; secret scan clean (fresh repo,
       3 commits, all content from the scanned folder; direct commit-diff
       inspection was unavailable at audit time)
 - [x] Capture screenshots into docs/; 4 embedded in README per listing
       range, terminal shot linked as additional (11 Dec 2026)
-- [x] Record demo video (docs/demo-video.mp4, 98s, 1280x720, captioned;
-      attached to the X post)
-- [x] Build-in-public post on X: https://x.com/youethereum/status/2131390511889994032
-      (posted without @coingecko_api/@superteam tags; a tagging reply
-      is the recommended fix before submitting)
+- [ ] Record new demo video of current UI (docs/demo-video.mp4,
+      under 3 min, captioned) — in progress 13 Dec 2026
+- [ ] Post demo on X from @youethereum tagging @superteam and
+      @coingecko_api, with live demo + repo links; then update the
+      Earn submission Tweet/Demo fields (old post deleted)
 - [x] Submit on the Earn listing before 15 Dec 23:59 UTC (submitted 11 Dec 2026 21:39 WIB, "Submission Received"; results 22 Dec 2026)
