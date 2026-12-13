@@ -166,7 +166,9 @@ class CoinGeckoClient:
             # COINGECKO_API_KEY instead.
             return cls(api_key="connector", plan="pro",
                        transport=connector_transport(helper))
-        plan = (os.environ.get("COINGECKO_PLAN") or "demo").lower()
+        plan = (os.environ.get("COINGECKO_PLAN") or os.environ.get("COINGECKO_PLAN_PRO") or "demo").strip().strip("'\"").lower()
+        if plan in ("analyst", "paid", "true", "1", "yes"):
+            plan = "pro"
         return cls(
             api_key=os.environ.get("COINGECKO_API_KEY") or None,
             plan=plan if plan in ("demo", "pro") else "demo",
