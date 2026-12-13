@@ -36,7 +36,9 @@ def request_client():
 # fetch only), so the CSP can deny everything else by default.
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
-        "default-src 'none'; style-src 'unsafe-inline'; "
+        "default-src 'none'; style-src 'unsafe-inline' "
+        "https://fonts.googleapis.com; "
+        "font-src https://fonts.gstatic.com; "
         "script-src 'unsafe-inline'; connect-src 'self'; "
         "img-src data: https://assets.coingecko.com "
         "https://coin-images.coingecko.com; "
