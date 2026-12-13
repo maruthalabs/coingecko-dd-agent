@@ -35,7 +35,9 @@ INDEX = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; style-src 'unsafe-inline'; "
-        "script-src 'unsafe-inline'; connect-src 'self'; img-src data:; "
+        "script-src 'unsafe-inline'; connect-src 'self'; "
+        "img-src data: https://assets.coingecko.com "
+        "https://coin-images.coingecko.com; "
         "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
@@ -140,6 +142,7 @@ def memo_payload(token, client=None, budget=None):
         "positives": report.positives,
         "comparables": report.comparables,
         "unknowns": report.unknowns,
+        "identity": report.identity,
         "sources": [{"name": r.name, "url": r.url, "status": r.status}
                     for r in client.provenance],
     }
