@@ -50,8 +50,8 @@ Solana holder concentration from CoinGecko onchain endpoints
 ## Links
 
 - Public GitHub repo: https://github.com/maruthalabs/coingecko-dd-agent
-- Demo: web UI in web/ (runs locally from the README; repo link is the
-  demo link), shown live in the demo video
+- Demo: LIVE_DEMO_URL (TODO: fill after Vercel deploy) — web UI in web/,
+  also runs locally from the README; shown live in the demo video
 - Demo video (98 seconds): https://x.com/youethereum/status/2131390511889994032
   (also docs/demo-video.mp4 in the repo)
 - Screenshots: docs/06-web-ui-live.png (animated color-coded UI, live
@@ -80,7 +80,7 @@ installs. "Homework before the trade, in ten seconds."
       top-10 holder share populated, zero 401s in either Sources log;
       local generation runs through the connector helper while the
       shipped agent reads COINGECKO_API_KEY from the environment)
-- [x] Full test suite green (19/19) after wiring; CI on Python 3.10-3.12
+- [x] Full test suite green (30/30 with Vercel handler tests); CI on Python 3.10-3.14
 - [x] Create public GitHub repo; push; secret scan clean (fresh repo,
       3 commits, all content from the scanned folder; direct commit-diff
       inspection was unavailable at audit time)
