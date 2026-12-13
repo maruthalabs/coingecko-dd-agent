@@ -61,3 +61,21 @@ class TestServerlessBudget(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestIdentityPayloadAndCsp(unittest.TestCase):
+    def test_csp_allows_coingecko_images_only(self):
+        csp = mod.SECURITY_HEADERS["Content-Security-Policy"]
+        self.assertIn("img-src data: https://assets.coingecko.com "
+                      "https://coin-images.coingecko.com", csp)
+
+    def test_payload_carries_identity(self):
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from coingecko_dd.client import CoinGeckoClient
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_agent import MINT, healthy_fixtures, make_transport
+        client = CoinGeckoClient(transport=make_transport(healthy_fixtures()))
+        payload = mod.memo_payload(MINT, client=client)
+        self.assertEqual(payload["identity"]["website"], "https://bonkcoin.com")
+        self.assertTrue(payload["identity"]["socials"])
