@@ -5,12 +5,14 @@ not establish is listed under `unknowns` instead of being guessed.
 """
 from __future__ import annotations
 
+import html as _html
 import itertools
 import math
 import re
 import statistics
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
 from .client import CoinGeckoClient
 
@@ -45,6 +47,7 @@ class Report:
     checks_possible: int = 8
     verdict: str = "INSUFFICIENT DATA"
     risk_score: int | None = None  # 0 (lowest risk) .. 100
+    identity: dict = field(default_factory=dict)  # logo/links/facts (see below)
 
 
 def _usd(x) -> str:
@@ -90,6 +93,166 @@ def daily_volatility_pct(prices: list) -> float | None:
 def _category_slug(name: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
     return slug
+
+
+# --- coin identity validation ------------------------------------------------
+# The coin record carries the project's public identity: logo, website,
+# social accounts, categories, launch date. A token with no website or no
+# social presence on its CoinGecko record is an impersonation risk signal:
+# anyone can mint a copycat with the same name and symbol, and there is no
+# official channel to check it against. Presence is a positive; absence is
+# reported as an unknown, never assumed. Only https URLs are kept, and the
+# logo must come from CoinGecko's own image hosts (the CSP allows only
+# those), so a hostile or stale record cannot inject arbitrary links.
+IMAGE_HOSTS = {"assets.coingecko.com", "coin-images.coingecko.com"}
+_HANDLE_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
+
+
+def _https_url(value, hosts=None) -> str | None:
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if not value or len(value) > 500:
+        return None
+    try:
+        parts = urlparse(value)
+    except ValueError:
+        return None
+    if parts.scheme != "https" or not parts.netloc or parts.username or parts.password:
+        return None
+    if hosts is not None and parts.hostname not in hosts:
+        return None
+    return value
+
+
+def _first_https(values, hosts=None) -> str | None:
+    if isinstance(values, str):
+        values = [values]
+    for v in values or []:
+        url = _https_url(v, hosts)
+        if url:
+            return url
+    return None
+
+
+def _int_or_none(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _description_snippet(raw, limit=280) -> str | None:
+    if isinstance(raw, dict):
+        raw = raw.get("en")
+    if not isinstance(raw, str):
+        return None
+    text = _html.unescape(re.sub(r"<[^>]+>", " ", raw))
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return None
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def extract_identity(d: dict, mint: str | None) -> dict:
+    """Identity facts + validation findings from a CoinGecko coin record."""
+    links = d.get("links") or {}
+    image = d.get("image") or {}
+    logo = {k: _https_url(image.get(k), IMAGE_HOSTS)
+            for k in ("large", "small", "thumb")}
+    website = _first_https(links.get("homepage"))
+
+    socials = []
+    twitter = links.get("twitter_screen_name")
+    if isinstance(twitter, str) and _HANDLE_RE.match(twitter.strip()):
+        socials.append({"kind": "x", "label": "X (Twitter)",
+                        "handle": "@" + twitter.strip(),
+                        "url": f"https://x.com/{twitter.strip()}"})
+    telegram = links.get("telegram_channel_identifier")
+    if isinstance(telegram, str) and _HANDLE_RE.match(telegram.strip()):
+        socials.append({"kind": "telegram", "label": "Telegram",
+                        "handle": "@" + telegram.strip(),
+                        "url": f"https://t.me/{telegram.strip()}"})
+    chat = _first_https(links.get("chat_url"))
+    if chat:
+        kind = "discord" if "discord" in chat else "chat"
+        socials.append({"kind": kind, "label": "Discord" if kind == "discord" else "Chat",
+                        "handle": None, "url": chat})
+    reddit = _https_url(links.get("subreddit_url"))
+    if reddit:
+        socials.append({"kind": "reddit", "label": "Reddit",
+                        "handle": None, "url": reddit})
+    repos = (links.get("repos_url") or {}).get("github") or []
+    github = _first_https(repos)
+    if github:
+        socials.append({"kind": "github", "label": "GitHub",
+                        "handle": None, "url": github})
+    forum = _https_url(links.get("official_forum_url"))
+    if forum:
+        socials.append({"kind": "forum", "label": "Forum",
+                        "handle": None, "url": forum})
+    explorer = _first_https(links.get("blockchain_site"))
+    if explorer:
+        socials.append({"kind": "explorer", "label": "Explorer",
+                        "handle": None, "url": explorer})
+
+    platforms = {k: v for k, v in (d.get("platforms") or {}).items()
+                 if isinstance(k, str) and isinstance(v, str) and v.strip()}
+    community = d.get("community_data") or {}
+    developer = d.get("developer_data") or {}
+    findings = []
+
+    def finding(level, message):
+        findings.append({"level": level, "message": message})
+
+    if logo["large"] or logo["small"]:
+        finding("positive", "logo present on the CoinGecko record")
+    else:
+        finding("warning", "no logo on the CoinGecko record: "
+                           "copycat tokens are harder to tell apart")
+    if website:
+        finding("positive", f"official website listed: {website}")
+    else:
+        finding("warning", "no official website listed on CoinGecko: "
+                           "nothing official to verify this token against")
+    if socials:
+        names = ", ".join(s["label"] for s in socials)
+        finding("positive", f"social channels listed: {names}")
+    else:
+        finding("warning", "no social channels listed on CoinGecko: "
+                           "impersonation risk, no official account to check")
+    if mint and platforms.get("solana") and platforms["solana"] != mint:
+        finding("warning", "Solana contract on the coin record differs "
+                           "from the mint being checked; verify the mint")
+
+    return {
+        "logo": logo,
+        "website": website,
+        "socials": socials,
+        "categories": [c for c in (d.get("categories") or []) if isinstance(c, str)],
+        "genesis_date": d.get("genesis_date") if isinstance(d.get("genesis_date"), str) else None,
+        "market_cap_rank": _int_or_none(d.get("market_cap_rank")),
+        "hashing_algorithm": d.get("hashing_algorithm") or None,
+        "platforms": platforms,
+        "description": _description_snippet(d.get("description")),
+        "community": {
+            "twitter_followers": _int_or_none(community.get("twitter_followers")),
+            "telegram_users": _int_or_none(community.get("telegram_channel_user_count")),
+            "reddit_subscribers": _int_or_none(community.get("reddit_subscribers")),
+            "facebook_likes": _int_or_none(community.get("facebook_likes")),
+        },
+        "developer": {
+            "forks": _int_or_none(developer.get("forks")),
+            "stars": _int_or_none(developer.get("stars")),
+            "subscribers": _int_or_none(developer.get("subscribers")),
+            "total_issues": _int_or_none(developer.get("total_issues")),
+            "closed_issues": _int_or_none(developer.get("closed_issues")),
+            "pull_requests_merged": _int_or_none(developer.get("pull_requests_merged")),
+            "commits_4_weeks": _int_or_none(developer.get("commit_count_4_weeks")),
+        },
+        "sentiment_up_pct": d.get("sentiment_votes_up_percentage")
+            if isinstance(d.get("sentiment_votes_up_percentage"), (int, float)) else None,
+        "watchlist_users": _int_or_none(d.get("watchlist_portfolio_users")),
+        "findings": findings,
+        "source": "coin",
+    }
 
 
 def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
@@ -145,6 +308,12 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
         if not rep.mint and platforms.get("solana"):
             rep.mint = platforms["solana"]
         categories = d.get("categories") or []
+        rep.identity = extract_identity(d, rep.mint)
+        for f in rep.identity["findings"]:
+            if f["level"] == "positive":
+                rep.positives.append("identity: " + f["message"])
+            else:
+                rep.unknowns.append("identity: " + f["message"])
     else:
         categories = []
         rep.unknowns.append("CoinGecko coin record not resolved from the query")
