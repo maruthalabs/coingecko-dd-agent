@@ -301,7 +301,7 @@ class CoinGeckoClient:
     def coin(self, coin_id: str) -> ApiResult:
         return self.get("coin", f"/coins/{urllib.parse.quote(coin_id, safe='')}", {
             "localization": "false", "tickers": "false", "market_data": "true",
-            "community_data": "false", "developer_data": "false", "sparkline": "false",
+            "community_data": "true", "developer_data": "true", "sparkline": "false",
         })
 
     def coin_by_contract(self, contract: str) -> ApiResult:
