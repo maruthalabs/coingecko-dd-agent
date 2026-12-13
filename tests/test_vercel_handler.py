@@ -32,5 +32,32 @@ class TestHelpers(unittest.TestCase):
         self.assertTrue(rl.allow("1.2.3.4", now=61))
 
 
+class TestServerlessBudget(unittest.TestCase):
+    def test_request_client_is_tightly_budgeted(self):
+        import time as _time
+        before = _time.monotonic()
+        client = mod.request_client()
+        self.assertLessEqual(client.timeout, 8.0)
+        self.assertEqual(client.max_attempts, 2)
+        self.assertEqual(client.max_retry_after, 3.0)
+        self.assertIsNotNone(client.deadline)
+        self.assertLessEqual(client.deadline - before, 25.0 + 1)
+        self.assertGreater(client.deadline, before)
+
+    def test_budget_env_clamped(self):
+        import os
+        old = os.environ.get("DD_BUDGET_SECONDS")
+        try:
+            os.environ["DD_BUDGET_SECONDS"] = "9999"
+            self.assertEqual(mod.budget_seconds(), 50.0)
+            os.environ["DD_BUDGET_SECONDS"] = "bogus"
+            self.assertEqual(mod.budget_seconds(), 25.0)
+        finally:
+            if old is None:
+                os.environ.pop("DD_BUDGET_SECONDS", None)
+            else:
+                os.environ["DD_BUDGET_SECONDS"] = old
+
+
 if __name__ == "__main__":
     unittest.main()
