@@ -6,14 +6,18 @@ using the same agent core. Zero runtime dependencies.
 Env (Vercel project settings, never hardcode):
   COINGECKO_API_KEY  optional; unset = keyless public access (5/8 checks)
   COINGECKO_PLAN     "pro" for the hackathon Analyst key, else "demo"
+  DD_BUDGET_SECONDS  overall analysis budget (default 25, clamped 5-50);
+                     well under the 60s function limit so a rate-limited
+                     upstream yields a partial memo, never a 504
 """
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -45,6 +49,20 @@ SECURITY_HEADERS = {
 MAX_TOKEN_LEN = 100
 RATE_LIMIT = 20          # memo requests per IP per window
 RATE_WINDOW = 60.0       # seconds
+# Serverless budget: one retry max, <=8s per upstream request,
+# Retry-After sleeps capped at 3s, whole analysis bounded by deadline.
+REQUEST_TIMEOUT = 8.0
+MAX_ATTEMPTS = 2
+MAX_RETRY_AFTER = 3.0
+DEFAULT_BUDGET = 25.0
+
+
+def budget_seconds():
+    try:
+        value = float(os.environ.get("DD_BUDGET_SECONDS") or DEFAULT_BUDGET)
+    except ValueError:
+        value = DEFAULT_BUDGET
+    return min(max(value, 5.0), 50.0)
 
 
 class RateLimiter:
@@ -72,10 +90,17 @@ _LIMITER = RateLimiter()
 _BASE_CLIENT = []
 
 
-def request_client():
+def request_client(budget=None):
     if not _BASE_CLIENT:
         _BASE_CLIENT.append(CoinGeckoClient.from_env())
-    return _BASE_CLIENT[0].spawn()
+    client = _BASE_CLIENT[0].spawn()
+    return replace(
+        client,
+        timeout=min(client.timeout, REQUEST_TIMEOUT),
+        max_attempts=MAX_ATTEMPTS,
+        max_retry_after=MAX_RETRY_AFTER,
+        deadline=client.clock() + (budget_seconds() if budget is None else budget),
+    )
 
 
 def parse_token(query):
@@ -96,8 +121,8 @@ def classify(path, query):
     return None
 
 
-def memo_payload(token, client=None):
-    client = client or request_client()
+def memo_payload(token, client=None, budget=None):
+    client = client or request_client(budget)
     report = analyze(client, token)
     return {
         "memo": render_memo(report, client),
