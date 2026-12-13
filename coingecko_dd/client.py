@@ -10,21 +10,60 @@ Plan handling:
 
 Every call returns an ApiResult carrying the exact URL used, so the memo
 can tie each figure to the endpoint that produced it. A transport callable
-can be injected for tests: transport(url, headers) -> (status, parsed_json).
+can be injected for tests: transport(url, headers) -> (status, parsed_json),
+or (status, parsed_json, response_headers) when it can report headers
+(used to honor Retry-After on 429/503).
+
+Successful GETs are cached in-process for a short TTL (default 60s) so a
+repeat analysis of the same token does not re-spend API quota. Only the
+URL is the cache key; the key itself is never stored. Set cache_ttl=0 to
+disable. The client is safe to share across threads.
 """
 from __future__ import annotations
 
 import json
 import os
+import random
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Any
+
+from ._version import __version__
 
 SOLANA_NETWORK = "solana"
-Transport = Callable[[str, dict], "tuple[int, Any]"]
+Transport = Callable[[str, dict], tuple]
+RETRYABLE = (429, 502, 503, 504)
+MAX_RETRY_AFTER = 30.0  # cap: never sleep longer than this on a server hint
+
+
+def parse_retry_after(value: Any, now: datetime | None = None) -> float | None:
+    """Retry-After header -> seconds to wait, or None if unparseable.
+
+    Accepts both delta-seconds and HTTP-date forms; result is clamped to
+    [0, MAX_RETRY_AFTER] so a hostile or buggy hint cannot stall the agent.
+    """
+    if value is None:
+        return None
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        try:
+            when = parsedate_to_datetime(str(value))
+        except (TypeError, ValueError):
+            return None
+        if when is None:
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        seconds = (when - (now or datetime.now(timezone.utc))).total_seconds()
+    return min(max(seconds, 0.0), MAX_RETRY_AFTER)
 
 
 def load_dotenv(path: str = ".env") -> None:
@@ -39,8 +78,8 @@ def load_dotenv(path: str = ".env") -> None:
             lines = fh.readlines()
     except OSError:
         return
-    for line in lines:
-        line = line.strip()
+    for raw_line in lines:
+        line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
@@ -60,15 +99,15 @@ def connector_transport(helper_path: str) -> Transport:
     import subprocess
     import sys
 
-    def transport(url: str, headers: dict) -> "tuple[int, Any]":
+    def transport(url: str, headers: dict) -> tuple:
         proc = subprocess.run(
             [sys.executable, helper_path, "get", "--url", url],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=60, check=False,
         )
         payload = json.loads(proc.stdout.strip().splitlines()[-1])
         if payload.get("error"):
             raise RuntimeError(payload["error"])
-        return payload.get("status"), payload.get("data")
+        return payload.get("status"), payload.get("data"), payload.get("headers") or {}
 
     return transport
 
@@ -77,9 +116,10 @@ def connector_transport(helper_path: str) -> Transport:
 class ApiResult:
     name: str
     url: str
-    status: Optional[int]
+    status: int | None
     data: Any = None
-    error: Optional[str] = None
+    error: str | None = None
+    cached: bool = False
 
     @property
     def ok(self) -> bool:
@@ -88,15 +128,22 @@ class ApiResult:
 
 @dataclass
 class CoinGeckoClient:
-    api_key: Optional[str] = None
+    api_key: str | None = None
     plan: str = "demo"
-    transport: Optional[Transport] = None
+    transport: Transport | None = None
     sleeper: Callable[[float], None] = time.sleep
     timeout: float = 20.0
+    cache_ttl: float = 60.0
+    clock: Callable[[], float] = time.monotonic
+    # Jitter added on top of each backoff delay; injectable for tests.
+    jitter: Callable[[float], float] = field(
+        default_factory=lambda: (lambda delay: random.uniform(0, delay * 0.25)))
     provenance: list = field(default_factory=list)
+    _cache: dict = field(default_factory=dict, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @classmethod
-    def from_env(cls) -> "CoinGeckoClient":
+    def from_env(cls) -> CoinGeckoClient:
         load_dotenv()
         helper = os.environ.get("COINGECKO_CONNECTOR_HELPER")
         if helper:
@@ -114,6 +161,11 @@ class CoinGeckoClient:
             plan=plan if plan in ("demo", "pro") else "demo",
         )
 
+    def spawn(self) -> CoinGeckoClient:
+        """Sibling client sharing this one's cache (and its lock) but with
+        fresh provenance — for servers handling concurrent requests."""
+        return replace(self, provenance=[])
+
     @property
     def base_url(self) -> str:
         if self.api_key and self.plan == "pro":
@@ -121,7 +173,8 @@ class CoinGeckoClient:
         return "https://api.coingecko.com/api/v3"
 
     def _headers(self) -> dict:
-        headers = {"Accept": "application/json", "User-Agent": "coingecko-dd-agent/0.1"}
+        headers = {"Accept": "application/json",
+                   "User-Agent": f"coingecko-dd-agent/{__version__}"}
         if self.api_key:
             if self.plan == "pro":
                 headers["x-cg-pro-api-key"] = self.api_key
@@ -129,21 +182,45 @@ class CoinGeckoClient:
                 headers["x-cg-demo-api-key"] = self.api_key
         return headers
 
-    def _default_transport(self, url: str, headers: dict) -> "tuple[int, Any]":
+    def _default_transport(self, url: str, headers: dict) -> tuple:
         req = urllib.request.Request(url, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                return resp.status, json.loads(resp.read().decode("utf-8"))
+                return resp.status, json.loads(resp.read().decode("utf-8")), dict(resp.headers)
         except urllib.error.HTTPError as exc:
             try:
-                return exc.code, json.loads(exc.read().decode("utf-8"))
-            except Exception:
-                return exc.code, None
+                return exc.code, json.loads(exc.read().decode("utf-8")), dict(exc.headers or {})
+            except Exception:  # noqa: BLE001 - body may be empty/non-JSON; status still matters
+                return exc.code, None, dict(exc.headers or {})
 
-    def get(self, name: str, path: str, params: Optional[dict] = None) -> ApiResult:
+    def _record(self, result: ApiResult) -> ApiResult:
+        with self._lock:
+            self.provenance.append(result)
+        return result
+
+    def _backoff(self, base: float, response_headers: dict | None) -> None:
+        """Sleep before a retry: exponential base + jitter, honoring
+        Retry-After when the server sends one (never wait less than it
+        asks, capped by parse_retry_after)."""
+        delay = base
+        if response_headers:
+            hinted = parse_retry_after(
+                response_headers.get("Retry-After")
+                or response_headers.get("retry-after"))
+            if hinted is not None:
+                delay = max(delay, hinted)
+        self.sleeper(delay + self.jitter(delay))
+
+    def get(self, name: str, path: str, params: dict | None = None) -> ApiResult:
         url = self.base_url + path
         if params:
             url += "?" + urllib.parse.urlencode(params)
+        if self.cache_ttl > 0:
+            with self._lock:
+                hit = self._cache.get(url)
+                fresh = hit is not None and hit[0] > self.clock()
+            if fresh:
+                return self._record(replace(hit[1], name=name, cached=True))
         transport = self.transport or self._default_transport
         status, data = None, None
         # Bounded retry for transient failures only: rate limit (429),
@@ -153,25 +230,28 @@ class CoinGeckoClient:
         # status, so the Sources log stays one line per figure.
         for attempt in range(3):
             try:
-                status, data = transport(url, self._headers())
-            except Exception as exc:  # network failure: record, never raise
+                outcome = transport(url, self._headers())
+                status, data = outcome[0], outcome[1]
+                response_headers = outcome[2] if len(outcome) > 2 else None
+            except Exception as exc:  # noqa: BLE001 - network failure: record, never raise
                 if attempt < 2:
-                    self.sleeper(1.0 * (attempt + 1))
+                    self._backoff(1.0 * (attempt + 1), None)
                     continue
-                result = ApiResult(name=name, url=url, status=None, error=f"network: {exc}")
-                self.provenance.append(result)
-                return result
-            if status not in (429, 502, 503, 504):
+                return self._record(ApiResult(name=name, url=url, status=None,
+                                              error=f"network: {exc}"))
+            if status not in RETRYABLE:
                 break
             if attempt < 2:
-                self.sleeper(2.0 * (attempt + 1))
+                self._backoff(2.0 * (attempt + 1), response_headers)
         if status != 200:
             result = ApiResult(name=name, url=url, status=status,
                                error=f"HTTP {status}")
         else:
             result = ApiResult(name=name, url=url, status=status, data=data)
-        self.provenance.append(result)
-        return result
+            if self.cache_ttl > 0:
+                with self._lock:
+                    self._cache[url] = (self.clock() + self.cache_ttl, result)
+        return self._record(result)
 
     # --- endpoint wrappers -------------------------------------------------
     def search(self, query: str) -> ApiResult:

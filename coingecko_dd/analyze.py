@@ -5,11 +5,12 @@ not establish is listed under `unknowns` instead of being guessed.
 """
 from __future__ import annotations
 
+import itertools
 import math
 import re
 import statistics
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Optional
 
 from .client import CoinGeckoClient
 
@@ -32,8 +33,8 @@ class Report:
     query: str
     name: str = "unknown"
     symbol: str = "unknown"
-    coin_id: Optional[str] = None
-    mint: Optional[str] = None
+    coin_id: str | None = None
+    mint: str | None = None
     metrics: list = field(default_factory=list)
     red_flags: list = field(default_factory=list)
     positives: list = field(default_factory=list)
@@ -43,7 +44,7 @@ class Report:
     checks_run: int = 0
     checks_possible: int = 8
     verdict: str = "INSUFFICIENT DATA"
-    risk_score: Optional[int] = None  # 0 (lowest risk) .. 100
+    risk_score: int | None = None  # 0 (lowest risk) .. 100
 
 
 def _usd(x) -> str:
@@ -64,7 +65,7 @@ def _pct(x) -> str:
     return "unknown" if x is None else f"{x:+.2f}%"
 
 
-def daily_volatility_pct(prices: list) -> Optional[float]:
+def daily_volatility_pct(prices: list) -> float | None:
     """Std-dev of daily log returns, in percent, from [ts_ms, price] pairs.
 
     market_chart returns sub-daily points for short windows, so prices are
@@ -80,7 +81,7 @@ def daily_volatility_pct(prices: list) -> Optional[float]:
     # Only consecutive UTC days form a daily return. A return spanning a
     # missing day covers more than one day and would inflate the figure.
     returns = [math.log(by_day[b] / by_day[a])
-               for a, b in zip(days_sorted, days_sorted[1:]) if b - a == 1]
+               for a, b in itertools.pairwise(days_sorted) if b - a == 1]
     if len(returns) < 2:
         return None
     return statistics.pstdev(returns) * 100
@@ -148,6 +149,28 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
         categories = []
         rep.unknowns.append("CoinGecko coin record not resolved from the query")
 
+    # Independent endpoint calls run concurrently: once the token is
+    # resolved, price history and the three onchain views do not depend
+    # on each other. Results are consumed below in the original order,
+    # so metrics/flags/provenance semantics are unchanged; only wall
+    # time drops (previously 4 sequential round trips, each up to the
+    # 20s timeout plus retries). Category comparables stay sequential:
+    # they are a fallback chain, and firing all four would waste quota.
+    prefetched = {}
+    jobs = {}
+    if rep.coin_id:
+        jobs["chart"] = lambda: client.market_chart(rep.coin_id, days=days)
+    if rep.mint:
+        jobs["token"] = lambda: client.onchain_token(rep.mint)
+        jobs["pools"] = lambda: client.onchain_pools(rep.mint)
+        jobs["holders"] = lambda: client.onchain_top_holders(rep.mint)
+    if len(jobs) > 1:
+        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+            futures = {key: pool.submit(fn) for key, fn in jobs.items()}
+            prefetched = {key: fut.result() for key, fut in futures.items()}
+    else:
+        prefetched = {key: fn() for key, fn in jobs.items()}
+
     def num(key):
         v = (md.get(key) or {}).get("usd")
         return v if isinstance(v, (int, float)) else None
@@ -199,7 +222,7 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
 
     # --- price history / volatility ----------------------------------------
     if rep.coin_id:
-        chart = client.market_chart(rep.coin_id, days=days)
+        chart = prefetched["chart"]
         if chart.ok:
             vol = daily_volatility_pct(chart.data.get("prices") or [])
             if vol is not None:
@@ -222,7 +245,7 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
         # live on BONK, 2026-12-12: page sum $720,776 vs total reserve
         # $1,297,058). Prefer the total; fall back to the page sum and
         # label it a lower bound.
-        token = client.onchain_token(rep.mint)
+        token = prefetched["token"]
         token_attrs = {}
         if token.ok and isinstance(token.data, dict):
             token_attrs = ((token.data.get("data") or {}).get("attributes") or {})
@@ -259,7 +282,7 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
                 rep.positives.append(
                     f"onchain and market prices agree within {diff_pct:.2f}%")
 
-        pools = client.onchain_pools(rep.mint)
+        pools = prefetched["pools"]
         page_reserves = []
         pool_rows = []
         if pools.ok and isinstance(pools.data, dict):
@@ -317,7 +340,7 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
             rep.unknowns.append(f"DEX pool liquidity unavailable ({pools.error}); "
                                 "Analyst key unlocks onchain endpoints")
 
-        holders = client.onchain_top_holders(rep.mint)
+        holders = prefetched["holders"]
         if holders.ok:
             # Live shape: data.attributes.holders[] with percentage on each
             # row. A list-shaped data[] of {attributes: {percentage}} is

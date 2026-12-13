@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coingecko-dd-agent"
+dynamic = ["version"]
+description = "Solana token due-diligence agent on true CoinGecko data: named checks, sourced figures, explicit unknowns."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Marutha Labs" }]
+keywords = ["coingecko", "solana", "due-diligence", "ai-agent", "token-risk"]
+# Zero runtime dependencies by design: standard library only.
+dependencies = []
+
+[project.scripts]
+coingecko-dd = "coingecko_dd.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/maruthalabs/coingecko-dd-agent"
+Repository = "https://github.com/maruthalabs/coingecko-dd-agent"
+
+[tool.setuptools.dynamic]
+version = { attr = "coingecko_dd._version.__version__" }
+
+[tool.setuptools]
+packages = ["coingecko_dd"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "BLE", "PLW", "RUF"]
+ignore = [
+    # Long memo/flag strings are content, not code layout.
+    "E501",
+]
