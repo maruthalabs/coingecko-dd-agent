@@ -7,10 +7,19 @@ from .analyze import Report
 from .client import CoinGeckoClient
 
 
+def _esc(value) -> str:
+    """Escape upstream-controlled text for Markdown/HTML contexts."""
+    text = str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = text.replace("\\", "\\\\")
+    for ch in "`*_{}[]()#+-.!|":
+        text = text.replace(ch, "\\" + ch)
+    return text.replace("\n", " ").replace("\r", " ")
+
+
 def render_memo(rep: Report, client: CoinGeckoClient) -> str:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = []
-    lines.append(f"# Token due-diligence memo: {rep.name} ({rep.symbol})")
+    lines.append(f"# Token due-diligence memo: {_esc(rep.name)} ({_esc(rep.symbol)})")
     lines.append("")
     lines.append(f"- Query: `{rep.query}`")
     if rep.mint:
@@ -32,7 +41,7 @@ def render_memo(rep: Report, client: CoinGeckoClient) -> str:
         lines.append("")
         logo = (ident.get("logo") or {}).get("large") or (ident.get("logo") or {}).get("small")
         if logo:
-            lines.append(f"![{rep.name} logo]({logo})")
+            lines.append(f"![{_esc(rep.name)} logo]({logo})")
             lines.append("")
         if ident.get("website"):
             lines.append(f"- Official website: {ident['website']}")
@@ -44,7 +53,7 @@ def render_memo(rep: Report, client: CoinGeckoClient) -> str:
         if not ident.get("socials"):
             lines.append("- Social channels: none listed on CoinGecko")
         if ident.get("categories"):
-            lines.append(f"- Categories: {', '.join(ident['categories'])}")
+            lines.append(f"- Categories: {', '.join(_esc(c) for c in ident['categories'])}")
         if ident.get("genesis_date"):
             lines.append(f"- Genesis date: {ident['genesis_date']}")
         if ident.get("market_cap_rank") is not None:
@@ -52,7 +61,7 @@ def render_memo(rep: Report, client: CoinGeckoClient) -> str:
         for chain, contract in (ident.get("platforms") or {}).items():
             lines.append(f"- Contract ({chain}): `{contract}`")
         if ident.get("description"):
-            lines.append(f"- Description: {ident['description']}")
+            lines.append(f"- Description: {_esc(ident['description'])}")
         for f in ident.get("findings") or []:
             mark = "ok" if f["level"] == "positive" else "warning"
             lines.append(f"- Identity check [{mark}]: {f['message']}")
