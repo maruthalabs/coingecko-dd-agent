@@ -71,7 +71,7 @@ pro endpoints on the stated date, reproducible with
 ## 2026-12-11 — first release
 
 - Solana token due-diligence agent built for the CoinGecko x Superteam
-  Long Tail AI Agents track: mint/symbol in, sourced risk memo out.
+  Long Tail track: mint/symbol in, sourced risk memo out.
 - Six CoinGecko endpoint types, transparent 0-100 risk score,
   explicit unknowns, zero-dependency CLI and web UI, sample memos for
   BONK (32/100) and SLERF (87/100) from live pro endpoints.

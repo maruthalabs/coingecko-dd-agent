@@ -48,6 +48,8 @@ SOLANA_NETWORK = "solana"
 Transport = Callable[[str, dict], tuple]
 RETRYABLE = (429, 502, 503, 504)
 MAX_RETRY_AFTER = 30.0  # cap: never sleep longer than this on a server hint
+MAX_RESPONSE_BYTES = 5 * 1024 * 1024  # upstream body cap
+MAX_CACHE_ENTRIES = 256
 
 
 def parse_retry_after(value: Any, now: datetime | None = None,
@@ -218,10 +220,13 @@ class CoinGeckoClient:
             timeout = max(0.1, min(timeout, remaining))
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return resp.status, json.loads(resp.read().decode("utf-8")), dict(resp.headers)
+                body = resp.read(MAX_RESPONSE_BYTES + 1)
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise ValueError("upstream response exceeds size cap")
+                return resp.status, json.loads(body.decode("utf-8")), dict(resp.headers)
         except urllib.error.HTTPError as exc:
             try:
-                return exc.code, json.loads(exc.read().decode("utf-8")), dict(exc.headers or {})
+                return exc.code, json.loads(exc.read(MAX_RESPONSE_BYTES).decode("utf-8")), dict(exc.headers or {})
             except Exception:  # noqa: BLE001 - body may be empty/non-JSON; status still matters
                 return exc.code, None, dict(exc.headers or {})
 
@@ -295,7 +300,14 @@ class CoinGeckoClient:
             result = ApiResult(name=name, url=url, status=status, data=data)
             if self.cache_ttl > 0:
                 with self._lock:
-                    self._cache[url] = (self.clock() + self.cache_ttl, result)
+                    now = self.clock()
+                    # Bounded cache: drop expired, then oldest, past the cap.
+                    for k in [k for k, (exp, _) in self._cache.items() if exp <= now]:
+                        del self._cache[k]
+                    while len(self._cache) >= MAX_CACHE_ENTRIES:
+                        oldest = min(self._cache, key=lambda k: self._cache[k][0])
+                        del self._cache[oldest]
+                    self._cache[url] = (now + self.cache_ttl, result)
         return self._record(result)
 
     # --- endpoint wrappers -------------------------------------------------

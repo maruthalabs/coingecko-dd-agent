@@ -494,6 +494,10 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
                 largest_share = max(page_reserves) / sum(page_reserves) * 100
                 rep.metrics.append(Metric("Largest pool share of page reserves",
                                           f"{largest_share:.1f}%", "onchain_pools (derived)"))
+                if len(page_reserves) >= 2 and largest_share > 80:
+                    flag(10, "single-pool liquidity dominance",
+                         f"largest pool holds {largest_share:.1f}% of page reserves: "
+                         "exit depends on one pool")
 
         if total_liq is not None:
             checks += 1

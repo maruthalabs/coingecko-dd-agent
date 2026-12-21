@@ -1,7 +1,7 @@
-# Submission draft - Long Tail: AI Agents with CoinGecko Data
+# Submission draft - Long Tail: CoinGecko Data
 
 Deadline: 15 Dec 2026, 23:59 UTC (Superteam Earn listing).
-Submit at: https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data/
+Submit via the Superteam Earn listing.
 
 ## Project name
 
