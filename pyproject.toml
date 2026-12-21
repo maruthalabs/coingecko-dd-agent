@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "coingecko-dd-agent"
 dynamic = ["version"]
-description = "Solana token due-diligence agent on true CoinGecko data: named checks, sourced figures, explicit unknowns."
+description = "Rule-based Solana token due-diligence checks on live CoinGecko data: named checks, sourced figures, explicit unknowns."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Marutha Labs" }]
-keywords = ["coingecko", "solana", "due-diligence", "ai-agent", "token-risk"]
+keywords = ["coingecko", "solana", "due-diligence", "token-risk"]
 # Zero runtime dependencies by design: standard library only.
 dependencies = []
 
