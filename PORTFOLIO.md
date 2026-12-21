@@ -1,8 +1,6 @@
-# Portfolio entries (Superteam Earn ready)
+# Portfolio entries
 
-Paste-ready project entries for Hendry Kun's Superteam Earn profile
-(https://superteam.fun/earn/t/hendrykun). Written in first person for
-public use. No findings are claimed beyond what is verified and
+Paste-ready project entries, written in first person for public use. No findings are claimed beyond what is verified and
 released; security work is described by method, not by undisclosed
 results.
 
