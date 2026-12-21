@@ -269,15 +269,15 @@ class TestImprovements(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, ".env")
             with open(path, "w", encoding="utf-8") as fh:
-                fh.write("# comment\nCG_TEST_A=from-file\nCG_TEST_B=from-file\n")
-            os.environ["CG_TEST_B"] = "from-env"
+                fh.write("# comment\nCOINGECKO_API_KEY=from-file\nCOINGECKO_PLAN=from-file\n")
+            os.environ["COINGECKO_PLAN"] = "from-env"
             try:
                 load_dotenv(path)
-                self.assertEqual(os.environ.get("CG_TEST_A"), "from-file")
-                self.assertEqual(os.environ.get("CG_TEST_B"), "from-env")
+                self.assertEqual(os.environ.get("COINGECKO_API_KEY"), "from-file")
+                self.assertEqual(os.environ.get("COINGECKO_PLAN"), "from-env")
             finally:
-                os.environ.pop("CG_TEST_A", None)
-                os.environ.pop("CG_TEST_B", None)
+                os.environ.pop("COINGECKO_API_KEY", None)
+                os.environ.pop("COINGECKO_PLAN", None)
 
     def test_transient_503_retried_once_in_provenance(self):
         calls = {"n": 0}
