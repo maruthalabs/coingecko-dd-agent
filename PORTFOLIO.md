@@ -28,7 +28,7 @@ RISK 32/100 (DEX liquidity under 2% of market cap, top-10 holders
 volatility 106%). Zero third-party dependencies; CLI and one-page web
 UI; 42 automated tests.
 
-Built for: CoinGecko x Superteam "Long Tail" hackathon, AI Agents
+Built for: CoinGecko x Superteam "Long Tail" hackathon
 track (Dec 2026).
 
 Links:
@@ -40,7 +40,7 @@ Links:
   examples/sample-memo-slerf.md
 - Public repo: https://github.com/maruthalabs/coingecko-dd-agent
 
-Skills shown: Python, AI Agents, Solana, API Integration, Data
+Skills shown: Python, Solana, API Integration, Data
 Analysis, Risk Scoring
 
 ---
@@ -65,7 +65,7 @@ Links:
 - Live agent page: https://onkeiki.com/a/no-nam3-5edd93
 - Announcement thread: https://x.com/youethereum/status/2131336292436943123
 
-Skills shown: AI Agents, TypeScript, API Integration, Automation,
+Skills shown: TypeScript, API Integration, Automation,
 Product Design
 
 ---
