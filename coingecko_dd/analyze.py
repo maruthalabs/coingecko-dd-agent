@@ -283,11 +283,16 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
                 # id, or name match over the first ranked result, and say
                 # so when several coins share the exact symbol.
                 q = query.strip().lower()
-                exact = [c for c in coins
-                         if q in ((c.get("symbol") or "").lower(),
-                                  (c.get("id") or "").lower(),
-                                  (c.get("name") or "").lower())]
-                chosen = exact[0] if exact else coins[0]
+                # Tier exact matches: symbol > id > name. A name-only
+                # match must not beat an exact-symbol coin ranked lower.
+                chosen = coins[0]
+                for field in ("symbol", "id", "name"):
+                    tier = [c for c in coins
+                            if isinstance(c.get(field), str)
+                            and c[field].lower() == q]
+                    if tier:
+                        chosen = tier[0]
+                        break
                 rep.coin_id = chosen.get("id")
                 same_symbol = [c for c in coins
                                if (c.get("symbol") or "").lower() == q]
@@ -341,8 +346,11 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
         prefetched = {key: fn() for key, fn in jobs.items()}
 
     def num(key):
-        v = (md.get(key) or {}).get("usd")
-        return v if isinstance(v, (int, float)) else None
+        entry = md.get(key)
+        v = entry.get("usd") if isinstance(entry, dict) else None
+        # json.loads accepts NaN/Infinity literals; non-finite figures
+        # must degrade to unknown, never score as safe.
+        return v if isinstance(v, (int, float)) and math.isfinite(v) else None
 
     price, mcap, volume = num("current_price"), num("market_cap"), num("total_volume")
     fdv = num("fully_diluted_valuation")
@@ -522,7 +530,7 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
             else:
                 rows = []
             shares = []
-            for r in rows[:10]:
+            for r in rows:
                 if not isinstance(r, dict):
                     continue
                 a = r.get("attributes") or {}
@@ -531,8 +539,9 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
                     share = float(p_)
                 except (TypeError, ValueError):
                     continue
-                if 0 <= share <= 100:
+                if math.isfinite(share) and 0 <= share <= 100:
                     shares.append(share)
+            shares = sorted(shares, reverse=True)[:10]  # endpoint order is not trusted
             if shares:
                 top10 = sum(shares)
                 rep.metrics.append(Metric("Top-10 holder share", f"{top10:.2f}%", "onchain_top_holders"))
@@ -614,6 +623,8 @@ def analyze(client: CoinGeckoClient, query: str, days: int = 30) -> Report:
             rep.verdict = "HIGH RISK - avoid without deeper onchain review"
         elif rep.risk_score >= 25:
             rep.verdict = "ELEVATED RISK - proceed only with position-size discipline"
+        elif checks < 4:
+            rep.verdict = "INSUFFICIENT DATA - partial coverage, no clean verdict"
         else:
             rep.verdict = "NO MAJOR RED FLAGS IN AVAILABLE DATA"
     return rep
