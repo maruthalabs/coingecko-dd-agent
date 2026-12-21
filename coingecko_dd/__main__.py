@@ -29,6 +29,9 @@ def main(argv=None) -> int:
     parser.add_argument("--json", action="store_true",
                         help="emit the structured report as JSON on stdout "
                              "(memo goes to --out file when given)")
+    parser.add_argument("--max-risk", type=int, default=None, metavar="N",
+                        help="exit 3 when risk score >= N or coverage is "
+                             "insufficient (CI gating)")
     args = parser.parse_args(argv)
 
     client = CoinGeckoClient.from_env()
@@ -44,8 +47,12 @@ def main(argv=None) -> int:
     if args.json:
         payload = asdict(report)
         payload["sources"] = [asdict(r) for r in client.provenance]
-        print(json.dumps(payload, indent=2, default=str))
-    return 0 if report.verdict != "INSUFFICIENT DATA" else 2
+        print(json.dumps(payload, indent=2, default=str, allow_nan=False))
+    if report.risk_score is None or report.verdict.startswith("INSUFFICIENT"):
+        return 3 if args.max_risk is not None else 2
+    if args.max_risk is not None and report.risk_score >= args.max_risk:
+        return 3
+    return 0
 
 
 if __name__ == "__main__":

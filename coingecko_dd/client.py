@@ -93,7 +93,11 @@ def load_dotenv(path: str = ".env") -> None:
         key, _, value = line.partition("=")
         key = key.strip()
         value = value.strip().strip('"').strip("'")
-        if key and key not in os.environ:
+        # Allowlist: a .env in an untrusted checkout must not be able to
+        # set COINGECKO_CONNECTOR_HELPER (executed as a subprocess) or any
+        # other variable. Only the documented config keys are honored.
+        if key in ("COINGECKO_API_KEY", "COINGECKO_PLAN", "COINGECKO_PLAN_PRO") \
+                and key not in os.environ:
             os.environ[key] = value
 
 
